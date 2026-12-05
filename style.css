@@ -269,3 +269,5 @@ details.rules .list { margin-top: 6px; }
 .kpi.gauge svg { display: block; width: 100%; max-width: 150px; margin: 4px auto -6px; }
 .kpis.four .kpi.gauge .v { font-size: 24px; }
 .kpi.gauge { display: flex; flex-direction: column; justify-content: flex-start; align-items: center; }
+#sys-problems .need .acts { display: flex; gap: 8px; margin-top: 10px; }
+#sys-problems .need { padding: 12px 0; }
