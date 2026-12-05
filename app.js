@@ -704,7 +704,7 @@
   function renderDev() {
     if (!has('dev')) return;
     // The dev board's Your next is tomten and Ragnar work only (Business, Life system); home chores stay on Home (PK, Dec 4 17:17)
-    window.TomtenDev.render($('dev-board'), { backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], live: data.live || [], switches: data.rulesSwitches || [], today: todayIso(), next: yourNext((data.admin || []).filter((r) => /^(business|life system)$/i.test(String(r.Category || '').trim()))), row: (x) => nextRow(x, false), checked: checkedAt() });
+    window.TomtenDev.render($('dev-board'), { backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], live: data.live || [], switches: data.rulesSwitches || [], today: todayIso(), next: yourNext((data.admin || []).filter((r) => /^(business|life system)$/i.test(String(r.Category || '').trim()))), row: (x) => nextRow(x, false), need: needRow, checked: checkedAt() });
   }
   function renderBook() {
     const rows = (data.book || []).filter((r) => r['#'] || r['As written'] || r.Item);
@@ -928,6 +928,18 @@
     if ($('brand-name')) $('brand-name').textContent = n;
     document.title = n;
   }
+  // One clear action per thing that needs the owner (PK, Dec 5): the step in one sentence, then a single main button.
+  // A link in the step opens it; anything else opens a chat where their tomten does all it can and walks them through
+  // the one part that is theirs. "Done" closes it on the spot.
+  const needRow = (t) => { const step = String(t['Next step'] || ''), url = (step.match(/https?:\/\/[^\s)]+/) || [])[0];
+    const first = clip(step.replace(/https?:\/\/[^\s)]+/g, '').replace(/\(\s*\)/g, '').split(/(?<=[.:])\s/)[0].trim(), 120);
+    const q = 'https://claude.ai/new?q=' + encodeURIComponent('Do everything you can on this yourself, then walk me through only what is left for me, one step at a time: ' + t.Item + (t.ID ? ' (' + t.ID + ')' : '') + '.');
+    const main = el('a', { class: 'btn small', href: url || q, target: '_blank', rel: 'noopener', text: url ? 'Open' : 'Do it now' });
+    const done = el('button', { class: 'btn small ghost', type: 'button', text: 'Done', 'aria-label': 'Mark done: ' + t.Item });
+    done.addEventListener('click', async () => { done.disabled = true; done.textContent = 'Saving…';
+      try { await post({ action: 'done', id: t.ID }); t.Status = 'Done'; load(true); }
+      catch (e) { done.disabled = false; done.textContent = 'Done'; alertBanner('That didn’t save: ' + e.message); } });
+    return el('li', { class: 'need' }, el('span', { class: 'grow' }, clip(t.Item, 90), first ? el('span', { class: 'sub', text: first }) : null, el('span', { class: 'acts' }, main, t.ID ? done : null))); };
   function renderSystem() {
     const src = (data.sources || []).filter((r) => r['Source ID']);
     const stale = src.filter((r) => r['Fresh?'] === 'Stale');
@@ -1000,18 +1012,6 @@
       routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length + ' routines ran' : '', oldest != null ? 'oldest data ' + age(oldest) : '', data.at ? 'checked ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
     $('sys-kpis').hidden = true; // pace and efficiency are the dev project's gauges, on the dev board (D-056), not here
     $('sys-problems').hidden = !needs.length;
-    // One clear action per thing that needs the owner (PK, Dec 5): the step in one sentence, then a single main button.
-    // A link in the step opens it; anything else opens a chat where their tomten does all it can and walks them through
-    // the one part that is theirs. "Done" closes it on the spot.
-    const needRow = (t) => { const step = String(t['Next step'] || ''), url = (step.match(/https?:\/\/[^\s)]+/) || [])[0];
-      const first = clip(step.replace(/https?:\/\/[^\s)]+/g, '').replace(/\(\s*\)/g, '').split(/(?<=[.:])\s/)[0].trim(), 120);
-      const q = 'https://claude.ai/new?q=' + encodeURIComponent('Do everything you can on this yourself, then walk me through only what is left for me, one step at a time: ' + t.Item + (t.ID ? ' (' + t.ID + ')' : '') + '.');
-      const main = el('a', { class: 'btn small', href: url || q, target: '_blank', rel: 'noopener', text: url ? 'Open' : 'Do it now' });
-      const done = el('button', { class: 'btn small ghost', type: 'button', text: 'Done', 'aria-label': 'Mark done: ' + t.Item });
-      done.addEventListener('click', async () => { done.disabled = true; done.textContent = 'Saving…';
-        try { await post({ action: 'done', id: t.ID }); t.Status = 'Done'; renderSystem(); load(true); }
-        catch (e) { done.disabled = false; done.textContent = 'Done'; alertBanner('That didn’t save: ' + e.message); } });
-      return el('li', { class: 'need' }, el('span', { class: 'grow' }, clip(t.Item, 90), first ? el('span', { class: 'sub', text: first }) : null, el('span', { class: 'acts' }, main, t.ID ? done : null))); };
     $('sys-problems').replaceChildren(...needs.map(needRow));
     $('sys-f-on').hidden = !probs.length;
     $('sys-on-sum').textContent = who + ' is on ' + probs.length;

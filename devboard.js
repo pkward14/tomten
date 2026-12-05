@@ -7,6 +7,21 @@
 (function () {
   'use strict';
   const CSS = `
+.tdv-ev{margin:4px 0 2px}
+.tdv-gauges{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tdv-gauge{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 10px;display:flex;flex-direction:column;align-items:center;cursor:pointer}
+.tdv-gauge .k{font-size:13px;font-weight:600;color:var(--muted)}
+.tdv-gauge svg{width:100%;max-width:150px;margin:4px 0 -6px}
+.tdv-gauge b{font-family:var(--serif);font-size:24px;font-variant-numeric:tabular-nums}
+
+.tdv-fold>summary{cursor:pointer;font-weight:600}
+.tdv-fold>.tdv-card>h3:first-child{display:none}
+.tdv-needs{padding:2px 14px}
+.tdv-needs .need .acts{display:flex;gap:8px;margin-top:10px}
+.tdv-needs .need{padding:12px 0}
+.tdv-fold[open]>summary{margin-bottom:10px}
+.tdv-fold .tdv-card{border:0;padding:0;background:none}
+
 .tdv{display:grid;gap:14px}
 .tdv-seg{display:flex;gap:6px;flex-wrap:wrap}
 .tdv-seg button{font:inherit;font-size:14px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer;min-height:36px}
@@ -51,7 +66,7 @@
 .tdv-tlrow .t i{position:absolute;top:3px;height:10px;border-radius:3px;min-width:4px}
 .tdv-tlrow .t .now,.tdv-tlrow .t .go{position:absolute;top:-2px;bottom:-2px;width:0;border-left:2px solid var(--fg)}
 .tdv-tlrow .t .go{border-left:2px dashed var(--accent)}
-.tdv details{border-top:1px solid var(--line);padding:8px 0}
+.tdv details:not(.tdv-fold){border-top:1px solid var(--line);padding:8px 0}
 .tdv details:first-of-type{border-top:0}
 .tdv summary{cursor:pointer;font-weight:600;padding:4px 0;min-height:32px}
 .tdv-ok{color:var(--ok)}
@@ -418,6 +433,7 @@
     if (!document.getElementById('tdv-css')) document.head.append(el('style', { id: 'tdv-css', text: CSS }));
     const M = model(input);
     let view = store.get('tdv.view') || 'all';
+    const openF = new Set();
     const draw = () => {
       const scope = (x) => view === 'all' || x.stack === view;
       const tom = M.items.filter((i) => i.stack === 'tomten' && i.launch), rag = M.items.filter((i) => i.stack === 'Ragnar');
@@ -425,7 +441,6 @@
       const tomDone = tom.filter((i) => i.stage === 'done').length, tomOpen = tom.length - tomDone;
       const late = M.items.filter((i) => i.late && scope(i)).length;
       const Q = queue(M, scope), P = launchPace(M, scope), L = limbo(M, scope);
-      const head = P.pct + '% to launch' + (P.ready ? ' · ready ' + nice(P.ready) : '') + (late ? ' · ' + late + ' late' : '');
       const seg = el('div', { class: 'tdv-seg', role: 'group', 'aria-label': 'Stack' }, [['all', 'Both'], ['tomten', 'tomten'], ['Ragnar', 'Ragnar']].map(([k, l]) => {
         const b = el('button', { type: 'button', 'aria-pressed': String(view === k), text: l });
         b.addEventListener('click', () => { view = k; store.set('tdv.view', k); draw(); }); return b; }));
@@ -436,33 +451,48 @@
       const health = M.bad.length
         ? el('p', { class: 'tdv-sub', text: 'To tidy: ' + M.bad.slice(0, 6).join('; ') + (M.bad.length > 6 ? '; +' + (M.bad.length - 6) : '') })
         : null;
+      // D-057, D-058: answer first (does anything need PK), one grey evidence line, the two gauges (speedometer: pace;
+      // rev counter: token efficiency), then what needs him. Everything else is one tap down, folded.
+      const mine = input.next && input.row ? input.next.filter((x) => /^you$/i.test(String(x.r['Who does it'] || '').trim()) && (view === 'all' || stackOf(x.r) === view)) : null;
+      const nYou = mine ? mine.length : taps.filter((t) => !t.blocked).length;
+      const mode = modeLine(input);
+      const evidence = [P.pct + '% of the launch list done', P.ready ? 'ready ' + nice(P.ready) : 'not shrinking yet', late ? late + ' past target' : '', mode ? (/manual/.test(mode.className) ? 'Manual until ' + (mode.textContent.match(/until ([^:]+)/) || [, ''])[1] : 'Automatic') : '', input.checked ? 'checked ' + String(input.checked.textContent || input.checked).replace(/^\s*·\s*/, '').trim() : ''].filter(Boolean).join(' · ');
+      const effRows = (input.health || []).filter((h) => h.Indicator === 'I20 Token efficiency' && h.Value !== '' && !isNaN(Number(h.Value))).sort((x, y) => String(x.Date).localeCompare(String(y.Date)));
+      const effV = effRows.length ? Math.round(Number(effRows[effRows.length - 1].Value)) : null;
+      const effL = (input.lists || []).find((r) => r.List === 'Indicator' && r.Value === 'I20 Token efficiency');
+      const effT = effL && String(effL.Target || '').match(/\d+/) ? Number(String(effL.Target).match(/\d+/)[0]) : 80;
+      const r1 = (x) => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
+      const fold = (id, title, ...kids) => { const dd = el('details', { class: 'card fold tdv-fold', id: 'tdv-f-' + id }, el('summary', { text: title }), ...kids);
+        if (openF.has(id)) dd.open = true; dd.addEventListener('toggle', () => { dd.open ? openF.add(id) : openF.delete(id); }); return dd; };
+      const jump = (id) => { const dd = root.querySelector('#tdv-f-' + id); if (dd) { dd.open = true; openF.add(id); dd.scrollIntoView({ block: 'nearest' }); } };
+      const gauge = (label, v, max, mark, big, sub, good, to) => {
+        const pt = (x, r) => { const an = Math.PI * (1 - Math.max(0, Math.min(1, x / max))); return [60 + r * Math.cos(an), 62 - r * Math.sin(an)]; };
+        const g = sv('svg', { viewBox: '0 0 120 68', role: 'img', 'aria-label': label + ': ' + big + '. ' + sub });
+        g.append(sv('path', { d: 'M12 62 A48 48 0 0 1 108 62', fill: 'none', stroke: 'var(--tint)', 'stroke-width': 9, 'stroke-linecap': 'round' }));
+        if (v != null) g.append(sv('path', { d: 'M12 62 A48 48 0 0 1 108 62', fill: 'none', stroke: good ? 'var(--fg)' : 'var(--warn)', 'stroke-width': 9, 'stroke-linecap': 'round', pathLength: 100, 'stroke-dasharray': Math.round(Math.max(0, Math.min(1, v / max)) * 100) + ' 100' }));
+        if (mark != null) { const i = pt(mark, 40), o = pt(mark, 56); g.append(sv('line', { x1: i[0], y1: i[1], x2: o[0], y2: o[1], stroke: 'var(--accent)', 'stroke-width': 2.5, 'stroke-linecap': 'round' })); }
+        const btn = el('button', { class: 'tdv-gauge', type: 'button' }, el('span', { class: 'k', text: label }), g, el('b', { text: big }), el('span', { class: 'tdv-sub', text: sub }));
+        btn.addEventListener('click', () => jump(to)); return btn; };
+      const gauges = el('div', { class: 'tdv-gauges' },
+        gauge('Pace', P.rate, Math.max(P.rate, P.inflow, 1) * 1.25, P.inflow, r1(P.rate) + ' a day', P.net > 0 ? r1(P.inflow) + ' added a day' : r1(P.inflow) + ' added a day: not gaining', P.net > 0, 'pace'),
+        gauge('Efficiency', effV, 100, effT, effV == null ? '—' : String(effV), 'target ' + effT, effV == null || effV >= effT, 'eff'));
+      const needs = mine
+        ? (mine.length ? el('ul', { class: 'list card tdv-needs' }, mine.slice(0, 6).map((x) => input.need ? input.need(x.r) : input.row(x))) : null)
+        : (nYou ? el('div', { class: 'tdv-card' }, el('ul', { class: 'tdv-list' }, taps.filter((t) => !t.blocked).slice(0, 6).map(taskLi))) : null);
       root.replaceChildren(el('div', { class: 'tdv' },
-        el('p', { class: 'tdv-head', text: head }),
-        modeLine(input),
-        seg,
-        launchCard(M, P),
-        dial(Object.assign({}, input, { _effRel: M.releases.filter((r) => /\bI20\b/.test(r.ind) && r.date) })),
-        el('div', { class: 'tdv-two' }, view !== 'Ragnar' ? stackCard(M, 'tomten', tom) : null, view !== 'tomten' ? stackCard(M, 'Ragnar', rag) : null),
-        el('div', { class: 'tdv-two' },
-          // B-049: the app's own ranked list (same order as Today and Home), with tick and Not now; falls back to the old list
-          input.next && input.row
-            ? el('div', { class: 'tdv-card' }, el('h3', null, 'Your next', input.checked || ''),
-              (() => { const mine = input.next.filter((x) => view === 'all' || stackOf(x.r) === view);
-                return mine.length ? el('ul', { class: 'list' }, mine.slice(0, 8).map(input.row)) : el('p', { class: 'tdv-sub', text: 'Nothing.' }); })())
-            : el('div', { class: 'tdv-card' }, el('h3', { text: 'On you' }),
-              taps.length ? el('ul', { class: 'tdv-list' }, taps.slice(0, 8).map(taskLi)) : el('p', { class: 'tdv-sub', text: 'Nothing.' })),
-          // Claude's queue: there to watch, folded so it never competes with yours
-          el('div', { class: 'tdv-card' }, el('details', { class: 'tdv-claude' }, el('summary', null, el('h3', { text: 'Claude is on · ' + Q.length })),
-            el('ul', { class: 'tdv-list' }, Q.map((q, i) => el('li', null, el('span', { class: 'tdv-n', text: String(i + 1) }),
-              el('span', { class: 'g' }, q.title, el('span', { class: 's' + (q.late ? ' tdv-late' : ''), text: [q.id, q.due ? (q.late ? 'was due ' : 'due ') + nice(q.due) : '', q.unblocks ? 'unblocks ' + q.unblocks : '', view === 'all' ? q.stack : ''].filter(Boolean).join(' · ') })),
-              el('span', { class: 'tdv-pill' + (q.late ? ' bad' : ''), text: q.who }))))))),
-        el('div', { class: 'tdv-card' }, el('h3', { text: 'In flight' }),
-          L.length ? el('ul', { class: 'tdv-list' }, L.slice(0, 14).map((x) => el('li', null, el('span', { class: 'g' }, x.t, el('span', { class: 's', text: x.s })), el('span', { class: 'tdv-pill' + (x.bad ? ' bad' : ''), text: x.p }))))
-            : el('p', { class: 'tdv-sub', text: 'Nothing.' }),
-          L.length > 14 ? el('p', { class: 'tdv-sub', style: 'margin-top:8px', text: '+' + (L.length - 14) + ' more' }) : null),
-        view !== 'Ragnar' ? el('div', { class: 'tdv-card' }, el('h3', { text: 'Timeline' }), timeline(M, tom.filter((i) => i.open))) : null,
-        stages,
-        health));
+        el('p', { class: 'tdv-head', text: nYou ? nYou + (nYou === 1 ? ' thing needs you.' : ' things need you.') : 'Nothing needs you.' }),
+        el('p', { class: 'tdv-sub tdv-ev', text: evidence }),
+        gauges,
+        needs,
+        fold('pace', 'Launch pace', launchCard(M, P)),
+        fold('eff', 'Token efficiency', dial(Object.assign({}, input, { _effRel: M.releases.filter((r) => /\bI20\b/.test(r.ind) && r.date) }))),
+        fold('claude', 'Claude is on · ' + Q.length, el('ul', { class: 'tdv-list' }, Q.map((q, i) => el('li', null, el('span', { class: 'tdv-n', text: String(i + 1) }),
+          el('span', { class: 'g' }, q.title, el('span', { class: 's' + (q.late ? ' tdv-late' : ''), text: [q.id, q.due ? (q.late ? 'was due ' : 'due ') + nice(q.due) : '', q.unblocks ? 'unblocks ' + q.unblocks : '', view === 'all' ? q.stack : ''].filter(Boolean).join(' · ') })),
+          el('span', { class: 'tdv-pill' + (q.late ? ' bad' : ''), text: q.who }))))),
+        fold('flight', 'In flight · ' + L.length, L.length ? el('ul', { class: 'tdv-list' }, L.slice(0, 20).map((x) => el('li', null, el('span', { class: 'g' }, x.t, el('span', { class: 's', text: x.s })), el('span', { class: 'tdv-pill' + (x.bad ? ' bad' : ''), text: x.p })))) : el('p', { class: 'tdv-sub', text: 'Nothing.' })),
+        fold('stacks', 'Stacks and timeline', seg, el('div', { class: 'tdv-two' }, view !== 'Ragnar' ? stackCard(M, 'tomten', tom) : null, view !== 'tomten' ? stackCard(M, 'Ragnar', rag) : null),
+          view !== 'Ragnar' ? el('div', null, el('h3', { text: 'Timeline' }), timeline(M, tom.filter((i) => i.open))) : null),
+        fold('all', 'Every row', ...stages.childNodes.length ? [...stages.childNodes].slice(1) : [], health)));
     };
     draw();
   }
