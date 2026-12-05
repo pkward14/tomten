@@ -60,6 +60,16 @@
 .tdv-dial .v{font-family:var(--serif);font-weight:600;font-size:40px;line-height:1;font-variant-numeric:tabular-nums}
 .tdv-dial .t{font-size:13px;color:var(--muted);margin-top:4px}
 .tdv-dial .up{color:var(--ok);font-weight:600}.tdv-dial .down{color:var(--bad);font-weight:600}
+.tdv-launch-top{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;align-items:center}
+.tdv-ring{width:112px;height:auto;display:block}
+.tdv-ring-n{font-family:var(--serif);font-weight:600;font-size:28px;fill:var(--fg);font-variant-numeric:tabular-nums}
+.tdv-launch-l{margin:0;font-size:15px}.tdv-launch-l b{font-variant-numeric:tabular-nums}
+.tdv-launch-m{margin:6px 0 4px;font-family:var(--serif);font-size:22px;line-height:1.2}
+.tdv-warn{color:var(--warn)}
+.tdv-kpis3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tdv-launch .tdv-sub{margin:2px 0 0}
+.tdv-burn{width:100%;height:auto;display:block;margin-top:4px}
+.tdv-burn-t{font-size:10px;fill:var(--muted);font-variant-numeric:tabular-nums}
 @media(max-width:600px){.tdv-tlrow{grid-template-columns:minmax(0,1fr)}.tdv-big{font-size:34px}}
 `;
   // Stages, in the order work moves through them. Colours come from the host's tokens.
@@ -119,7 +129,7 @@
       if (stage === 'done' && !o.done) bad.push(id + ' is ' + status + ' with no Done on');
       o.open = stage !== 'done';
       o.late = o.open && stage !== 'later' && o.target && o.target < today;
-      o.launch = o.stack === 'tomten' ? o.ver === 'v1.0' : true;
+      o.launch = stage !== 'later'; // D-032: every open row not marked Later is launch work, both stacks
       o.moved = o.done || (stage === 'test' ? o.lastRel : '');
       return o;
     });
@@ -158,7 +168,6 @@
     const line = [test ? test + ' untested' : '', later ? later + ' after launch' : ''].filter(Boolean).join(' · ');
     return el('div', { class: 'tdv-card tdv-stack' },
       el('h4', { text: stack }),
-      stack === 'tomten' ? el('p', { class: 'tdv-sub', text: 'v1.0 · Jan 17' }) : null,
       el('div', { style: 'display:flex;align-items:baseline;gap:10px;margin-top:10px' }, el('span', { class: 'tdv-big', text: pct + '%' }), el('span', { class: 'tdv-sub', text: done + ' of ' + list.length })),
       stageBar(list),
       line ? el('p', { class: 'tdv-sub', style: 'margin-top:8px', text: line }) : null);
@@ -181,42 +190,96 @@
     return rows.sort((a, b) => rank(b) - rank(a) || String(a.due || '9').localeCompare(String(b.due || '9'))).slice(0, 8);
   }
 
-  // Pace: per day, rows raised (Added on), rows moved to built or done, and releases shipped
-  function pace(M, scope) {
-    const its = M.items.filter(scope);
-    const rel = M.releases.filter((r) => r.date);
-    const first = [its.map((i) => i.added), its.map((i) => i.moved), rel.map((r) => r.date)].flat().filter(Boolean).sort()[0] || M.today;
+  // Launch pace (PK, Dec 5, D-042): how much of the launch list is done, how fast rows close against how fast new ones
+  // arrive, and the day the two lines meet. Same numbers as the System Now tab's Launch pace block (T38:U46):
+  // the launch list is every row not marked Later (D-032), a 3-day window, archived rows included.
+  function launchPace(M, scope) {
+    const L = M.items.filter((i) => i.stage !== 'later' && scope(i));
+    const first = L.map((i) => i.added || i.done).filter(Boolean).sort()[0] || M.today;
+    const addedOn = (i) => i.added || first, doneOn = (i) => i.stage === 'done' ? (i.done || first) : '';
     const days = [];
-    for (let d = first; d <= M.today && days.length < 60; d = addDays(d, 1)) {
-      days.push({ d, raised: its.filter((i) => i.added === d).length, moved: its.filter((i) => i.moved === d).length, rel: rel.filter((r) => r.date === d).length });
+    for (let d = first; d <= M.today && days.length < 90; d = addDays(d, 1)) {
+      days.push({ d, scope: L.filter((i) => addedOn(i) <= d).length, done: L.filter((i) => doneOn(i) && doneOn(i) <= d).length });
     }
-    const window = days.slice(-7), n = window.length || 1;
-    const rate = window.reduce((a, x) => a + x.moved, 0) / n, inflow = window.reduce((a, x) => a + x.raised, 0) / n;
-    const undated = its.filter((i) => !i.added).length;
-    return { days, rate, inflow, undated };
+    const from = addDays(M.today, -2), n = 3;
+    const rate = L.filter((i) => doneOn(i) >= from).length / n, inflow = L.filter((i) => addedOn(i) >= from).length / n;
+    const total = L.length, done = L.filter((i) => i.stage === 'done').length, open = total - done;
+    const test = L.filter((i) => i.stage === 'test').length;
+    const net = rate - inflow;
+    const ready = net > 0 ? addDays(M.today, Math.ceil(open / net)) : '';
+    const ifStill = rate > 0 ? addDays(M.today, Math.ceil(open / rate)) : '';
+    return { days, rate, inflow, net, total, done, open, test, ready, ifStill, pct: total ? Math.round(done / total * 100) : 0 };
   }
 
-  function paceCard(M, P, launchOpen) {
-    const max = Math.max(1, ...P.days.map((x) => Math.max(x.raised, x.moved)));
-    const net = P.rate - P.inflow;
-    let proj = '';
-    if (P.rate > 0 && launchOpen) {
-      const daysNeeded = net > 0 ? Math.ceil(launchOpen / net) : null;
-      proj = daysNeeded ? 'Clears ' + nice(addDays(M.today, daysNeeded)) + (addDays(M.today, daysNeeded) <= M.launch ? ', before launch' : ', after launch') : 'Not shrinking yet';
+  const NS = 'http://www.w3.org/2000/svg';
+  const sv = (tag, attrs, ...kids) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); for (const c of kids) if (c != null) n.append(c); return n; };
+
+  function ring(pct, label) {
+    const r = 46, c = 2 * Math.PI * r;
+    return sv('svg', { viewBox: '0 0 120 120', class: 'tdv-ring', role: 'img', 'aria-label': label },
+      sv('circle', { cx: 60, cy: 60, r, fill: 'none', stroke: 'var(--tint)', 'stroke-width': 12 }),
+      sv('circle', { cx: 60, cy: 60, r, fill: 'none', stroke: 'var(--ok)', 'stroke-width': 12, 'stroke-linecap': 'round',
+        'stroke-dasharray': (c * pct / 100) + ' ' + c, transform: 'rotate(-90 60 60)' }),
+      sv('text', { x: 60, y: 60, 'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'tdv-ring-n' }, pct + '%'));
+  }
+
+  // Burn-up: the scope line (everything on the launch list) and the done area under it. Dashed lines carry both at
+  // today's pace; where they meet is the ready day. If new work arrives faster than it closes, they never meet.
+  function burnup(M, P) {
+    const W = 320, H = 150, pl = 4, pr = 4, pt = 14, pb = 22;
+    const hist = Math.max(1, P.days.length - 1);
+    const ahead = P.ready ? Math.min(21, Math.max(3, Math.round((ms(P.ready) - ms(M.today)) / DAY) + 1)) : Math.max(3, Math.min(7, hist));
+    const start = P.days.length ? P.days[0].d : M.today, end = addDays(M.today, ahead);
+    const span = Math.max(1, (ms(end) - ms(start)) / DAY);
+    const last = P.days[P.days.length - 1] || { scope: P.total, done: P.done };
+    const top = Math.max(1, last.scope + P.inflow * ahead, P.total) * 1.06;
+    const x = (d) => pl + (ms(d) - ms(start)) / DAY / span * (W - pl - pr);
+    const y = (v) => pt + (1 - v / top) * (H - pt - pb);
+    const pts = (k) => P.days.map((p) => x(p.d).toFixed(1) + ',' + y(p[k]).toFixed(1)).join(' ');
+    const g = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'tdv-burn', role: 'img',
+      'aria-label': 'Launch list over time: ' + P.done + ' of ' + P.total + ' rows done; ' + P.rate.toFixed(1) + ' closed and ' + P.inflow.toFixed(1) + ' added a day' + (P.ready ? '; lines meet ' + nice(P.ready) : '; not converging yet') });
+    for (const f of [0.5, 1]) g.append(sv('line', { x1: pl, x2: W - pr, y1: y(top / 1.06 * f), y2: y(top / 1.06 * f), stroke: 'var(--line)', 'stroke-width': 1 }));
+    if (P.days.length > 1) {
+      g.append(sv('polygon', { points: x(start) + ',' + y(0) + ' ' + pts('done') + ' ' + x(M.today) + ',' + y(0), fill: 'var(--ok)', opacity: 0.16 }));
+      g.append(sv('polyline', { points: pts('done'), fill: 'none', stroke: 'var(--ok)', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      g.append(sv('polyline', { points: pts('scope'), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
     }
-    return el('div', { class: 'tdv-card' },
-      el('h3', { text: 'Pace' }),
-      el('div', { class: 'tdv-kpis' },
-        el('div', { class: 'tdv-kpi' }, el('b', { text: P.rate.toFixed(1) }), el('span', { text: 'done a day' })),
-        el('div', { class: 'tdv-kpi' }, el('b', { text: P.inflow.toFixed(1) }), el('span', { text: 'new a day' })),
-        el('div', { class: 'tdv-kpi' }, el('b', { text: (net >= 0 ? '+' : '') + net.toFixed(1) }), el('span', { text: proj || 'net a day' }))),
-      el('div', { class: 'tdv-days' }, P.days.map((x) => el('div', { class: 'tdv-day' },
-        el('span', { class: 'd', text: wk(x.d) + ' ' + nice(x.d) }),
-        el('span', { class: 'tdv-pair', title: x.moved + ' moved to built or done, ' + x.raised + ' raised' },
-          el('i', { style: 'width:' + (x.moved / max * 100) + '%;background:var(--ok)' }),
-          el('i', { style: 'width:' + (x.raised / max * 100) + '%;background:var(--accent);opacity:.55' })),
-        el('span', { class: 'r', text: x.rel ? plural(x.rel, 'rel.', 'rel.') : '' })))),
-      el('div', { class: 'tdv-key', style: 'margin-top:10px' }, el('span', null, el('b', { style: 'background:var(--ok)' }), 'done'), el('span', null, el('b', { style: 'background:var(--accent);opacity:.55' }), 'new')));
+    const proj = (v0, per, color) => g.append(sv('line', { x1: x(M.today), y1: y(v0), x2: x(end), y2: y(v0 + per * ahead), stroke: color, 'stroke-width': 2, 'stroke-dasharray': '4 4', opacity: 0.8 }));
+    proj(last.scope, P.inflow, 'var(--accent)');
+    proj(last.done, P.rate, 'var(--ok)');
+    if (P.ready && P.ready <= end) {
+      const yr = y(last.done + P.rate * (ms(P.ready) - ms(M.today)) / DAY);
+      g.append(sv('circle', { cx: x(P.ready), cy: yr, r: 5, fill: 'var(--ok)', stroke: 'var(--panel)', 'stroke-width': 2 }));
+      g.append(sv('text', { x: Math.min(x(P.ready), W - 30), y: yr - 9, 'text-anchor': 'middle', class: 'tdv-burn-t' }, nice(P.ready)));
+    }
+    g.append(sv('line', { x1: x(M.today), x2: x(M.today), y1: pt - 6, y2: H - pb, stroke: 'var(--fg)', 'stroke-width': 1, opacity: 0.35 }));
+    g.append(sv('text', { x: pl, y: H - 6, class: 'tdv-burn-t' }, nice(start)));
+    g.append(sv('text', { x: x(M.today), y: H - 6, 'text-anchor': 'middle', class: 'tdv-burn-t' }, 'Today'));
+    g.append(sv('text', { x: W - pr, y: H - 6, 'text-anchor': 'end', class: 'tdv-burn-t' }, nice(end)));
+    return g;
+  }
+
+  function launchCard(M, P) {
+    const meets = P.ready ? el('span', null, 'Ready ', nice(P.ready)) : el('span', { class: 'tdv-warn', text: 'Not shrinking yet' });
+    const why = P.ready ? 'at the last 3 days\u2019 pace' : (P.ifStill ? nice(P.ifStill) + ' if nothing new is added' : '');
+    return el('div', { class: 'tdv-card tdv-launch' },
+      el('h3', { text: 'Launch pace' }),
+      el('div', { class: 'tdv-launch-top' },
+        ring(P.pct, P.pct + ' percent of the launch list done'),
+        el('div', null,
+          el('p', { class: 'tdv-launch-l' }, el('b', { text: P.done }), ' of ', el('b', { text: P.total }), ' done · ', el('b', { text: P.open }), ' to go'),
+          el('p', { class: 'tdv-launch-m' }, meets),
+          why ? el('p', { class: 'tdv-sub', text: why }) : null,
+          P.test ? el('p', { class: 'tdv-sub', text: P.test + ' only need a test' }) : null)),
+      el('div', { class: 'tdv-kpis tdv-kpis3', style: 'margin:14px 0 6px' },
+        el('div', { class: 'tdv-kpi' }, el('b', { class: 'tdv-ok', text: P.rate.toFixed(1) }), el('span', { text: 'closed a day' })),
+        el('div', { class: 'tdv-kpi' }, el('b', { text: P.inflow.toFixed(1) }), el('span', { text: 'added a day' })),
+        el('div', { class: 'tdv-kpi' }, el('b', { class: P.net > 0 ? 'tdv-ok' : 'tdv-warn', text: Math.abs(P.net).toFixed(1) }), el('span', { text: P.net > 0 ? 'shrinking a day' : 'growing a day' }))),
+      burnup(M, P),
+      el('div', { class: 'tdv-key', style: 'margin-top:6px' },
+        el('span', null, el('b', { style: 'background:var(--ok)' }), 'done'),
+        el('span', null, el('b', { style: 'background:var(--accent)' }), 'everything on the list'),
+        el('span', { text: '- - - at the last 3 days’ pace' })));
   }
 
   function limbo(M, scope) {
@@ -298,10 +361,9 @@
       const tom = M.items.filter((i) => i.stack === 'tomten' && i.launch), rag = M.items.filter((i) => i.stack === 'Ragnar');
       const taps = M.tasks.filter((t) => t.you && scope(t)).sort((a, b) => (b.late - a.late) || (b.unblocks - a.unblocks) || String(a.due || '9').localeCompare(String(b.due || '9')));
       const tomDone = tom.filter((i) => i.stage === 'done').length, tomOpen = tom.length - tomDone;
-      const toLaunch = Math.round((ms(M.launch) - ms(M.today)) / DAY);
       const late = M.items.filter((i) => i.late && scope(i)).length;
-      const head = (toLaunch > 0 ? toLaunch + ' days to launch' : 'Launch day') + (late ? ' · ' + late + ' late' : '');
-      const Q = queue(M, scope), P = pace(M, scope), L = limbo(M, scope);
+      const Q = queue(M, scope), P = launchPace(M, scope), L = limbo(M, scope);
+      const head = P.pct + '% to launch' + (P.ready ? ' · ready ' + nice(P.ready) : '') + (late ? ' · ' + late + ' late' : '');
       const seg = el('div', { class: 'tdv-seg', role: 'group', 'aria-label': 'Stack' }, [['all', 'Both'], ['tomten', 'tomten'], ['Ragnar', 'Ragnar']].map(([k, l]) => {
         const b = el('button', { type: 'button', 'aria-pressed': String(view === k), text: l });
         b.addEventListener('click', () => { view = k; store.set('tdv.view', k); draw(); }); return b; }));
@@ -316,6 +378,7 @@
         el('p', { class: 'tdv-head', text: head }),
         modeLine(input),
         seg,
+        launchCard(M, P),
         dial(input),
         el('div', { class: 'tdv-two' }, view !== 'Ragnar' ? stackCard(M, 'tomten', tom) : null, view !== 'tomten' ? stackCard(M, 'Ragnar', rag) : null),
         el('div', { class: 'tdv-two' },
@@ -331,7 +394,6 @@
             el('ul', { class: 'tdv-list' }, Q.map((q, i) => el('li', null, el('span', { class: 'tdv-n', text: String(i + 1) }),
               el('span', { class: 'g' }, q.title, el('span', { class: 's' + (q.late ? ' tdv-late' : ''), text: [q.id, q.due ? (q.late ? 'was due ' : 'due ') + nice(q.due) : '', q.unblocks ? 'unblocks ' + q.unblocks : '', view === 'all' ? q.stack : ''].filter(Boolean).join(' · ') })),
               el('span', { class: 'tdv-pill' + (q.late ? ' bad' : ''), text: q.who }))))))),
-        paceCard(M, P, view === 'Ragnar' ? rag.filter((i) => i.open).length : tomOpen),
         el('div', { class: 'tdv-card' }, el('h3', { text: 'In flight' }),
           L.length ? el('ul', { class: 'tdv-list' }, L.slice(0, 14).map((x) => el('li', null, el('span', { class: 'g' }, x.t, el('span', { class: 's', text: x.s })), el('span', { class: 'tdv-pill' + (x.bad ? ' bad' : ''), text: x.p }))))
             : el('p', { class: 'tdv-sub', text: 'Nothing.' }),
