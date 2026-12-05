@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Say it once | tomten</title>
+<meta name="description" content="Why tomten keeps its assistant's rules in a plain-English sheet you can read and change.">
+<link rel="icon" href="../../icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<div class="wrap">
+<header class="top"><a class="lockup" href="../index.html"><svg viewBox="0 0 200 200" width="40" height="40" aria-hidden="true"><rect width="200" height="200" rx="46" fill="#A7B293"/><g transform="translate(12 9.5) scale(0.88)"><path d="M46 122 C 80 120 120 120 154 122 C 154 148 128 176 100 198 C 72 176 46 148 46 122 Z" fill="#FBF8F2"/><path d="M46 122 C 54 92 78 50 110 18 C 118 10 132 8 136 18 C 128 22 122 32 124 46 C 130 72 146 98 154 122 C 120 132 80 132 46 122 Z" fill="#801818"/><path d="M94 153.6 C 97.5 152.6 102.5 152.6 106 153.6" fill="none" stroke="#8C7B6B" stroke-width="3.6" stroke-linecap="round"/><circle cx="100" cy="128" r="17" fill="#E9A98A"/></g></svg><b>tomten</b></a></header>
+<main>
+<article class="prose">
+<section class="hero" style="padding:40px">
+<h1 style="font-size:32px">Say it once</h1>
+<p class="muted">December 5, 2026</p>
+</section>
+<p>You tell your assistant you ate the last of the eggs. Three things should happen: the eggs go on the shopping list, tomorrow's breakfast plan stops assuming eggs, and your food log knows what you had.</p>
+<p>Most assistants do one of those, if any, and you find out which one the next morning.</p>
+<p>tomten does all three, and it can show you why. Every kind of thing you might tell it has a row on a tab called Ripples, in a spreadsheet in your own Google Drive. The row says where that thing is recorded first, every other place it has to update, and what it must never do. "A meal eaten at home" lists the food log, the pantry, the meal plan and any shopping list it touches. "A to-do done" lists your day's plan, the project it belonged to and anything that was waiting on it.</p>
+<p>Your Claude reads that tab before it writes anything, and it doesn't finish until every place on the row agrees. A check runs every night and looks for any place that doesn't.</p>
+<h2>Why a spreadsheet and not a prompt</h2>
+<p>We used to keep these rules inside the assistant's instructions, and they drifted. One version of the instructions knew about the pantry, an older one didn't, and the answer you got depended on which one happened to load. A row in a sheet can't drift that way, because every chat and every scheduled run reads the same row.</p>
+<p>It has two other effects we didn't plan for.</p>
+<p><b>You can read it.</b> No code, no settings screen. If you want to know what happens when you say "we're out of milk", open the tab and find the row.</p>
+<p><b>You can change it.</b> Want the pantry to stop tracking spices? Tell your Claude. It edits your row, says what changed, and the next thing you tell it follows the new rule. "Undo that" puts it back.</p>
+<h2>What it isn't</h2>
+<p>It isn't magic and it isn't instant. Your Claude still does the work, so a meal you mention in a chat ripples when that chat answers, and something that changes outside your sheets (a calendar event moved on your phone) is caught by the next routine, not the second it happens. If a place can't be updated because a connection is down, it says so in one line instead of pretending.</p>
+<p>It also isn't locked to one assistant. The rules are plain rows in your own sheet, so any assistant that can read a spreadsheet can follow them.</p>
+<h2>The part we care about</h2>
+<p>Your data lives in your Google account. Your Claude does the work. And the rules it works by sit next to your data, in words you can read. That last part is the one we think more software should copy.</p>
+</article>
+</main>
+<hr>
+<footer>
+<nav><a href="../index.html">tomten</a><a href="../help.html">Help</a><a href="../changelog.html">What's new</a><a href="say-it-once.html">Blog</a></nav>
+<p>&mdash; tomten. We read every note.</p>
+</footer>
+</div>
+</body>
+</html>
