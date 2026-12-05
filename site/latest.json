@@ -3,5 +3,7 @@
  "date": "2026-12-05",
  "app_build": 62,
  "changelog": "https://pkward14.github.io/tomten/site/changelog.html",
- "summary": "Update tomten always has a way through before the first signed update."
+ "summary": "Update tomten always has a way through before the first signed update.",
+ "update_url": "https://drive.google.com/uc?export=download&id=1TBKIF1nWg5_t2dGgZpo5oRy_NORQWya5",
+ "update_sha256": "8fb938f9f2ba85490e563bd0f67af10ac388a863db01a5db521bee6d28835bf0"
 }
