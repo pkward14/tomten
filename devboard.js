@@ -57,6 +57,15 @@
 .tdv-ok{color:var(--ok)}
 .tdv-dial{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center}
 .tdv-dial svg{width:120px;height:auto;display:block}
+.tdv-eff-line{width:100%;height:auto;display:block;margin-top:12px}
+.tdv-eff-t{font-size:10px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.tdv-eff-bars{display:grid;gap:10px;margin-top:12px}
+.tdv-eff-bar{font-size:13px}
+.tdv-eff-bar .h{display:flex;justify-content:space-between;gap:8px}
+.tdv-eff-bar .h b{font-variant-numeric:tabular-nums}
+.tdv-eff-bar .t{position:relative;height:10px;background:var(--tint);border-radius:4px;margin-top:4px}
+.tdv-eff-bar .t i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;min-width:2px}
+.tdv-eff-bar .t u{position:absolute;left:50%;top:-3px;bottom:-3px;border-left:2px solid var(--fg)}
 .tdv-dial .v{font-family:var(--serif);font-weight:600;font-size:40px;line-height:1;font-variant-numeric:tabular-nums}
 .tdv-dial .t{font-size:13px;color:var(--muted);margin-top:4px}
 .tdv-dial .up{color:var(--ok);font-weight:600}.tdv-dial .down{color:var(--bad);font-weight:600}
@@ -111,7 +120,7 @@
     const today = input.today, launch = input.launch || '2027-01-17';
     const relDate = {};
     const releases = (input.releases || []).filter((r) => /^R-\d+/.test(r['Release ID'] || '')).map((r) => {
-      const o = { id: r['Release ID'].trim(), date: dateOf(r.Date), what: r['What changed'] || '', result: r.Result || '', landed: dateOf(r['Landed on']) };
+      const o = { id: r['Release ID'].trim(), date: dateOf(r.Date), what: r['What changed'] || '', result: r.Result || '', landed: dateOf(r['Landed on']), ind: String(r['Indicator it should move'] || '') };
       relDate[o.id] = o.date; return o;
     });
     const bad = [];
@@ -315,11 +324,64 @@
     svg.append(s('line', { x1: ti[0], y1: ti[1], x2: to[0], y2: to[1], stroke: 'var(--fg)', 'stroke-width': 2, 'stroke-linecap': 'round' }));
     if (v != null) { const d = pos(v, 48); svg.append(s('circle', { cx: d[0], cy: d[1], r: 4.5, fill: 'var(--accent)' })); }
     const diff = v == null ? null : v - target;
-    return el('div', { class: 'tdv-card' }, el('h3', { text: 'Token efficiency' }),
+    const extra = effParts(input, rows, target);
+    return el('div', { class: 'tdv-card tdv-eff' }, el('h3', { text: 'Token efficiency' }),
       el('div', { class: 'tdv-dial' }, svg,
         el('div', null, el('div', { class: 'v', text: v == null ? '—' : String(v) }),
           el('div', { class: 't' }, v == null ? 'Calibrating: fills tomorrow from today\'s Usage rows.'
-            : [el('span', { class: diff >= 0 ? 'up' : 'down', text: (diff >= 0 ? '▲ ' + diff + ' above' : '▼ ' + (-diff) + ' below') }), ' target ' + target + ' · ' + nice(dateOf(last.Date))]))));
+            : [el('span', { class: diff >= 0 ? 'up' : 'down', text: (diff >= 0 ? '▲ ' + diff + ' above' : '▼ ' + (-diff) + ' below') }), ' target ' + target + ' · ' + nice(dateOf(last.Date))]),
+          extra.cost ? el('p', { class: 'tdv-sub', style: 'margin-top:6px', text: extra.cost }) : null)),
+      extra.line, extra.key, extra.bars);
+  }
+
+  // B-081 parts 2 and 3 (PK yes, Dec 5): the score day by day against its target and the efficiency throttle lines
+  // (D-040: Nightly turns the throttle on under 70 three days running, or under 60 once), a dot under each day a
+  // release aimed at I20 went out, and the score's two halves as bars: reading per useful change (I19, thousand
+  // tokens) and read overhead (I27). All from Health rows the Nightly routine copies; nothing is estimated here, and
+  // a half with no Health row yet says so instead of drawing a guess.
+  function effParts(input, rows, target) {
+    const num = (ind) => (input.health || []).filter((h) => h.Indicator && String(h.Indicator).indexOf(ind + ' ') === 0 && h.Value !== '' && !isNaN(Number(h.Value)))
+      .map((h) => ({ d: dateOf(h.Date), v: Number(h.Value) })).filter((h) => h.d).sort((a, b) => a.d.localeCompare(b.d));
+    const tgt = (ind, dflt) => { const l = (input.lists || []).find((r) => r.List === 'Indicator' && String(r.Value || '').indexOf(ind + ' ') === 0); const m = l && String(l.Target || '').match(/\d+(\.\d+)?/); return m ? Number(m[0]) : dflt; };
+    const i19 = num('I19'), i27 = num('I27');
+    const out = {};
+    const l19 = i19[i19.length - 1];
+    if (l19) out.cost = 'A useful change costs about ' + (Math.round(l19.v * 10) / 10) + ' thousand tokens to read (' + nice(l19.d) + ').';
+    const pts = rows.map((h) => ({ d: dateOf(h.Date), v: Math.max(0, Math.min(100, Number(h.Value))) })).filter((p) => p.d);
+    if (pts.length) {
+      const W = 320, H = 120, pl = 26, pr = 6, pt = 8, pb = 18, lo = 40;
+      const first = pts[0].d, lastD = pts[pts.length - 1].d, span = Math.max(1, (ms(lastD) - ms(first)) / DAY);
+      const x = (d) => pts.length === 1 ? (pl + W - pr) / 2 : pl + (ms(d) - ms(first)) / DAY / span * (W - pl - pr);
+      const y = (v) => pt + (1 - (Math.max(lo, v) - lo) / (100 - lo)) * (H - pt - pb);
+      const g = sv('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'tdv-eff-line', role: 'img',
+        'aria-label': 'Token efficiency by day: ' + pts.map((p) => nice(p.d) + ' ' + Math.round(p.v)).join(', ') + '; target ' + target + ', throttle lines 70 and 60' });
+      for (const [v, col, dash, lab] of [[target, 'var(--ok)', '', 'target ' + target], [70, 'var(--warn)', '4 4', '70'], [60, 'var(--bad)', '4 4', '60']]) {
+        g.append(sv('line', { x1: pl, x2: W - pr, y1: y(v), y2: y(v), stroke: col, 'stroke-width': 1.5, 'stroke-dasharray': dash, opacity: 0.8 }));
+        g.append(sv('text', { x: pl - 4, y: y(v) + 3, 'text-anchor': 'end', class: 'tdv-eff-t' }, String(v)));
+      }
+      if (pts.length > 1) g.append(sv('polyline', { points: pts.map((p) => x(p.d).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' '), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.5, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+      for (const p of pts) g.append(sv('circle', { cx: x(p.d), cy: y(p.v), r: 3.5, fill: 'var(--accent)' }));
+      for (const r of (input._effRel || [])) if (r.date >= first && r.date <= lastD) g.append(sv('circle', { cx: x(r.date), cy: H - pb + 6, r: 3, fill: 'var(--fg)' }));
+      g.append(sv('text', { x: pl, y: H - 2, class: 'tdv-eff-t' }, nice(first)));
+      if (pts.length > 1) g.append(sv('text', { x: W - pr, y: H - 2, 'text-anchor': 'end', class: 'tdv-eff-t' }, nice(lastD)));
+      out.line = g;
+      out.key = el('div', { class: 'tdv-key', style: 'margin-top:4px' },
+        el('span', null, el('b', { style: 'background:var(--accent)' }), 'score'),
+        el('span', null, el('b', { style: 'background:var(--ok)' }), 'target'),
+        el('span', null, el('b', { style: 'background:var(--warn)' }), 'throttle under 70 for 3 days, or 60 once'),
+        (input._effRel || []).length ? el('span', null, el('b', { style: 'background:var(--fg);border-radius:50%' }), 'a release aimed at it') : null,
+        pts.length < 7 ? el('span', { text: pts.length + (pts.length === 1 ? ' day' : ' days') + ' of data so far; one point a night' }) : null);
+    }
+    const bar = (label, pts, goal) => {
+      const last = pts[pts.length - 1];
+      if (!last) return el('div', { class: 'tdv-eff-bar' }, el('div', { class: 'h' }, el('span', { text: label }), el('span', { class: 'tdv-sub', text: 'no data yet' })));
+      const w = Math.max(1, Math.min(100, last.v / (goal * 2) * 100)), over = last.v > goal;
+      return el('div', { class: 'tdv-eff-bar' },
+        el('div', { class: 'h' }, el('span', { text: label }), el('b', { class: over ? 'tdv-warn' : 'tdv-ok', text: (Math.round(last.v * 10) / 10) + ' (aim ' + goal + ' or less)' })),
+        el('div', { class: 't', role: 'img', 'aria-label': label + ': ' + last.v + ', aim ' + goal + ' or less' }, el('i', { style: 'width:' + w + '%;background:' + (over ? 'var(--warn)' : 'var(--ok)') }), el('u')));
+    };
+    out.bars = el('div', { class: 'tdv-eff-bars' }, bar('Reading per useful change (I19, thousand tokens)', i19, tgt('I19', 2)), bar('Read overhead (I27)', i27, tgt('I27', 4)));
+    return out;
   }
 
   // B-056: Manual (PK live in a chat; scheduled tasks wait) or Automatic, from Switches 'Manual mode' and unexpired Live rows 'Manual: ...'
@@ -379,7 +441,7 @@
         modeLine(input),
         seg,
         launchCard(M, P),
-        dial(input),
+        dial(Object.assign({}, input, { _effRel: M.releases.filter((r) => /\bI20\b/.test(r.ind) && r.date) })),
         el('div', { class: 'tdv-two' }, view !== 'Ragnar' ? stackCard(M, 'tomten', tom) : null, view !== 'tomten' ? stackCard(M, 'Ragnar', rag) : null),
         el('div', { class: 'tdv-two' },
           // B-049: the app's own ranked list (same order as Today and Home), with tick and Not now; falls back to the old list
