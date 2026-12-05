@@ -257,8 +257,10 @@ details.rules .list { margin-top: 6px; }
 /* calm System top (D-054): tiles are buttons that open their detail; colour only on the exception */
 .kpi.tap { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
 .kpi.tap.warn { border-color: var(--warn, #b4552d); }
-.kpis.four { grid-template-columns: 1fr 1fr; margin-top: 14px; }
-@media (min-width: 700px) { .kpis.four { grid-template-columns: repeat(4, 1fr); } }
+.kpis.four { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); margin-top: 14px; }
 #system .fold h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
 #sys-proof { margin: 4px 0 0; }
 #sys-problems { padding: 2px 14px; margin-top: 10px; }
+.kpis.four { grid-template-columns: repeat(3, 1fr); }
+.kpis.four > .kpi:last-child:nth-child(odd) { grid-column: auto; }
+.kpis.four .kpi .v { font-size: 20px; }

@@ -985,28 +985,32 @@
     const routines = Object.keys(lastBy), badRuns = routines.filter((k) => !/^(OK|Skipped)$/.test(lastBy[k].Status || ''));
     const ages = src.map((r) => num(r['Hours since success'])).filter((v) => v != null), oldest = ages.length ? Math.max(...ages) : null;
     const age = (h) => h == null ? '—' : h < 1 ? 'under 1h' : h < 48 ? Math.round(h) + 'h' : Math.round(h / 24) + 'd';
+    // D-055: this page shows a person only what needs a person. Anything the owner's tomten can fix itself is its job:
+    // it sits folded under "<name> is on N", never in the headline. "Needs you" is the open system to-dos that only the
+    // owner can do (Category Life system, Who does it You, or Claude starts waiting on their tap).
+    const who = String((data && data.name) || '').trim().slice(0, 30) || 'tomten';
+    const needs = (data.admin || []).filter((t) => /^(life )?system$/i.test(t.Category || '') && !/^(done|skipped|waiting)$/i.test(t.Status || '')
+      && (t['Who does it'] === 'You' || (t['Who does it'] === 'Claude starts' && t.Status === 'Needs action')));
     const probs = [
-      ...badRuns.map((k) => ({ name: k, sub: String(lastBy[k].Started || ''), pill: lastBy[k].Status || 'Failed', cls: lastBy[k].Status === 'Partial' ? 'warn' : 'bad', fold: 'sys-f-routines' })),
-      ...stale.map((r) => ({ name: r.Source, sub: r['Hours since success'] ? age(num(r['Hours since success'])) + ' old' : '', pill: 'out of date', cls: 'bad', fold: 'sys-f-sources' })),
-      ...unknown.map((r) => ({ name: r.Source, sub: '', pill: 'not checked', cls: '', fold: 'sys-f-sources' }))];
-    const real = probs.filter((p) => p.cls);
-    $('sys-status').textContent = !src.length && !routines.length ? 'Nothing checked yet.'
-      : real.length ? real[0].name + ' needs a look.' + (real.length > 1 ? ' ' + (real.length - 1) + ' more.' : '')
-      : unknown.length ? unknown.length + ' not checked yet.' : 'Everything’s running.';
-    $('sys-proof').textContent = [routines.length ? routines.length + ' routines' : '', src.length ? src.length + ' sources' : '', data.at ? 'read ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
+      ...badRuns.map((k) => ({ name: k, means: (lastBy[k].Status === 'Partial' ? 'Stopped early' : 'Didn’t finish') + (lastBy[k].Started ? ', ' + stamp(lastBy[k].Started) : '') + '. Runs in full next time.' })),
+      ...stale.map((r) => ({ name: r.Source, means: 'Last read ' + (r['Hours since success'] ? age(num(r['Hours since success'])) + ' ago' : 'too long ago') + '. Read again on the next run.' })),
+      ...unknown.map((r) => ({ name: r.Source, means: 'Not read yet.' }))];
+    $('sys-status').textContent = needs.length ? needs.length + (needs.length === 1 ? ' thing needs you.' : ' things need you.') : 'Nothing needs you.';
+    $('sys-proof').textContent = [!src.length && !routines.length ? 'Nothing checked yet' : probs.length ? who + ' is on ' + probs.length : 'All running', data.at ? 'checked ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
     const eff = (data.health || []).filter((h) => h.Indicator === 'I20 Token efficiency' && num(h.Value) != null).sort((a, b) => String(a.Date).localeCompare(String(b.Date))).pop();
     const openFold = (id) => { const d = $(id); if (!d) return; d.open = true; d.scrollIntoView({ block: 'nearest' }); };
     const tile = (label, value, fold, cls) => { const b = el('button', { class: 'kpi tap' + (cls ? ' ' + cls : ''), type: 'button' }, el('div', { class: 'k', text: label }), el('div', { class: 'v', text: value }));
       b.addEventListener('click', () => openFold(fold)); return b; };
     put('sys-kpis',
-      tile('Routines', routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length : '—', 'sys-f-routines', badRuns.length ? 'warn' : ''),
-      tile('Oldest data', age(oldest), 'sys-f-sources', stale.length ? 'warn' : ''),
-      tile('Problems', String(real.length), real.length ? (real[0].fold) : 'sys-f-snags', real.length ? 'warn' : ''),
-      tile('Efficiency', eff ? String(Math.round(num(eff.Value))) : '—', 'sys-f-trends', eff && num(eff.Value) < 70 ? 'warn' : ''));
-    $('sys-problems').hidden = !probs.length;
-    $('sys-problems').replaceChildren(...probs.map((p) => el('li', null, el('span', { class: 'grow' }, p.name, p.sub ? el('span', { class: 'sub', text: p.sub }) : null), el('span', { class: 'pill ' + p.cls, text: p.pill }))));
-    if (badRuns.length) $('sys-f-routines').open = true;
-    if (stale.length) $('sys-f-sources').open = true;
+      tile('Needs you', String(needs.length), 'system', needs.length ? 'warn' : ''),
+      tile('Routines ran', routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length : '—', 'sys-f-routines'),
+      tile('Oldest data', age(oldest), 'sys-f-sources'),
+      eff && num(eff.Value) < 70 ? tile('Efficiency', String(Math.round(num(eff.Value))) + ' of 100', 'sys-f-trends') : null);
+    $('sys-problems').hidden = !needs.length;
+    $('sys-problems').replaceChildren(...needs.map((t) => el('li', null, el('span', { class: 'grow' }, clip(t.Item, 80), t['Next step'] ? el('span', { class: 'sub', text: clip(String(t['Next step']).split(/(?<=[.:])\s/)[0], 110) }) : null))));
+    $('sys-f-on').hidden = !probs.length;
+    $('sys-on-sum').textContent = who + ' is on ' + probs.length;
+    fill('sys-on', probs.map((p) => el('li', null, el('span', { class: 'grow' }, p.name, el('span', { class: 'sub', text: p.means })))), '');
     const bars = (rows, unit) => rows.length ? el('div', { class: 'bars' }, ...rows.map(([label, v, sub]) => el('div', { class: 'bar' }, el('span', { class: 'bl', text: label }), el('span', { class: 'bt' }, el('i', { style: 'width:' + Math.max(3, v / rows[0][1] * 100) + '%' })), el('span', { class: 'bv', text: sub })))) : el('p', { class: 'muted', text: 'None.' });
     const byKind = {}; fr.forEach((f) => { const k = f.Kind; byKind[k] = byKind[k] || { n: 0, m: 0 }; byKind[k].n++; byKind[k].m += num(f['Minutes lost (est.)']) || 0; });
     put('sys-pareto', bars(Object.entries(byKind).map(([k, o]) => [k, o.n, o.n + (o.m ? ' · ' + o.m + ' min' : '')]).sort((a, b) => b[1] - a[1])));
