@@ -30,6 +30,11 @@ const sample = {
   yeats: [{ Section: 'Appointment', Item: 'Vet visit', Status: 'Booked', 'Next date': today }, { Section: 'Medication', Item: 'Ear drops', Status: 'Active' }],
   rhythms: [{ Item: 'Weigh-in', Every: 'Week (Monday)', 'Next due': today, ID: 'R-weighin' }, { Item: 'Batch prep', Every: 'Week (Sunday)', 'Next due': '2026-01-01', ID: 'R-prep' }],
   changes: [{ log: 'H', row: 9, at: today + ' 09:40', tab: 'Pantry', item: 'Milk', what: 'Marked Low in tomten by Alex.', undone: false }, { log: 'P', row: 4, at: today + ' 09:10', tab: 'Tasks', item: 'Call the dentist', what: 'Marked Done in tomten by Alex.', undone: true }],
+  // an elevated project (D-048): one made-up 'pick list' screen, so the Projects switch and the drawing are audited
+  screens: [{ id: 'SC-sample', title: 'Gifts', shape: 'pick list', project: 'P-gifts', steps: ['Need idea', 'Idea', 'Picked', 'Ordered', 'Given'], done: ['Given'], open: ['Need idea', 'Idea', 'Picked'], can: ['pick'], items: [
+    { name: 'Sam', status: 'Idea', title: '', sub: [], link: '', options: [{ row: 2, title: 'A puzzle', why: 'Likes puzzles', sub: ['$16', 'Toy shop'], link: 'https://example.com/puzzle', picked: false }, { row: 3, title: 'A book', why: '', sub: ['$12'], link: 'No link yet', picked: false }] },
+    { name: 'Kim', status: 'Picked', title: 'A scarf', sub: ['$40', 'Wool shop'], link: 'https://example.com/scarf', options: [{ row: 4, title: 'A scarf', why: 'Cold winters', sub: ['$40'], link: 'https://example.com/scarf', picked: true }] },
+    { name: 'Lee', status: 'Given', title: 'A mug', sub: ['$18', today], link: '', options: [] }, { name: 'Pat', status: 'Need idea', title: '', sub: [], link: '', options: [] }] }],
   can: ['switch', 'newkey', 'rhythm', 'pantry', 'undo', 'block', 'weighin', 'yeats'], access: [{ key: 'Alex phone', status: 'Active', scope: 'all', last: today + ' 09:58', today, reads: 3 }, { key: 'Old laptop', status: 'Active', scope: 'all', last: '', today: '', reads: 0 }], license: { ok: true, to: 'Alex (sample)' }, kit: '1.2.2', errors: []
 };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };

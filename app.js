@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '65'; // bump with version.txt on every release
+  const BUILD = '66'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -154,8 +154,8 @@
   }
 
   // ---------- screens ----------
-  const SCREENS = ['today', 'home', 'money', 'body', 'book', 'business', 'dev', 'system'];
-  const PROJ = ['book', 'business', 'dev'];
+  const SCREENS = ['today', 'home', 'money', 'body', 'book', 'business', 'dev', 'pscreen', 'system'];
+  const PROJ = ['book', 'business', 'dev', 'pscreen'];
   function go(name, push) {
     if (push && installHint) { installHint = false; $('banner').hidden = true; }
     if (name === 'projects') name = store.get('life.proj') || 'book';
@@ -193,6 +193,8 @@
     if (name === 'dev') return !!window.TomtenDev && (data.lists || []).some((r) => r.List === 'Screen' && r.Value === 'tomten dev') && !!(data.backlog || []).length;
     if (name === 'body') return !!((data.week || []).length || (data.sessions || []).length);
     if (name === 'book') return !!(data.book || []).length;
+    // Elevated projects (D-048): shown only when the engine sends a screen for one
+    if (name === 'pscreen') return !!(data.screens || []).length;
     if (name === 'business') return 'bizOwners' in data || !!((data.bizWeekly || []).length || (data.bizSales || []).length || (data.bizInvoices || []).length);
     return true;
   };
@@ -201,14 +203,15 @@
     const hh = householdOnly();
     document.querySelectorAll('#tabs button').forEach((b) => { b.hidden = (hh && !['home', 'money'].includes(b.dataset.go)) || !has(b.dataset.go); });
     // Projects holds Book, Business and tomten dev; the switch shows when two or more are there
-    document.querySelectorAll('.proj-seg').forEach((g) => { g.hidden = PROJ.filter(has).length < 2; g.querySelectorAll('button').forEach((b) => { b.hidden = !has(b.dataset.proj); }); });
+    projSeg();
+    document.querySelectorAll('.proj-seg').forEach((g) => { g.hidden = PROJ.filter((x) => x !== 'pscreen').filter(has).length + (data.screens || []).length < 2; g.querySelectorAll('button').forEach((b) => { b.hidden = !has(b.dataset.proj); }); });
     $('sys-btn').hidden = hh;
     const cur = (location.hash || '').slice(1);
     if (cur && SCREENS.includes(cur) && !has(cur)) go('today', true);
     $('home-seg').hidden = hh; $('add-private-wrap').hidden = hh;
     if (hh && !['home', 'money'].includes((location.hash || '').slice(1))) go('home', true);
     renderName();
-    if (!hh) { renderToday(); renderBody(); renderBook(); renderBusiness(); renderDev(); renderSystem(); }
+    if (!hh) { renderToday(); renderBody(); renderBook(); renderBusiness(); renderDev(); renderScreens(); renderSystem(); }
     renderHome(); renderMoney();
   }
 
@@ -715,6 +718,60 @@
   }
 
 
+  // ---------- Elevated projects (D-048, B-085) ----------
+  // A project made Active gets its own screen under Projects. Nothing here names a project: the engine sends
+  // data.screens = [{ id, title, shape, steps, items, can }] from the System Screens tab, and each Shape has one
+  // drawing below. A new screen is a new row on that tab; a new kind of screen is a new Shape here.
+  let curScreen = store.get('life.pscreen') || '';
+  function projSeg() {
+    const list = (data && data.screens) || [];
+    if (list.length && !list.some((s) => s.id === curScreen)) curScreen = list[0].id;
+    document.querySelectorAll('.proj-seg').forEach((g) => {
+      g.querySelectorAll('button[data-screen]').forEach((b) => b.remove());
+      const here = g.closest('.screen').id === 'pscreen';
+      list.forEach((s) => g.append(el('button', { type: 'button', 'data-proj': 'pscreen', 'data-screen': s.id, 'aria-pressed': String(here && s.id === curScreen), text: s.title })));
+    });
+  }
+  const SHAPES = {
+    // One fold per row of the first table (a person to buy for), with its step as a pill; inside, what was chosen,
+    // then the options from the second table with a Pick tap. The engine did the joining and holds the column names.
+    'pick list': (s) => {
+      const canPick = (s.can || []).includes('pick'), open = s.open || [];
+      const pick = async (b, o) => { b.disabled = true; b.textContent = 'Saving…';
+        try { await post({ action: 'pick', screen: s.id, row: o.row }); load(true); }
+        catch (e) { b.disabled = false; b.textContent = 'Pick'; alertBanner('That didn’t save: ' + String(e.message).replace(/^refused: /, '')); } };
+      const sub = (parts) => (parts || []).filter(Boolean).map((x) => nice(x)).join(' · ');
+      return (s.items || []).map((it) => {
+        const key = 'ps:' + s.id + ':' + it.name, last = (s.done || []).includes(it.status);
+        const d = el('details', { class: 'card fold pick', open: opened.has(key) },
+          el('summary', null, it.name, el('span', { class: 'pill' + (last ? ' ok' : open.includes(it.status) ? ' warn' : ''), text: it.status || '—' })));
+        d.addEventListener('toggle', () => { if (d.open) opened.add(key); else opened.delete(key); });
+        if (it.title) d.append(el('p', { class: 'chosen' }, safeUrl(it.link) ? el('a', { href: it.link, target: '_blank', rel: 'noopener', text: it.title }) : it.title, el('span', { class: 'sub', text: sub(it.sub) })));
+        const opts = it.options || [];
+        if (opts.length) d.append(el('ul', { class: 'list' }, ...opts.map((o) => {
+          const b = canPick && !o.picked && open.includes(it.status) ? el('button', { class: 'btn small', type: 'button', text: 'Pick', 'aria-label': 'Pick: ' + o.title }) : null;
+          if (b) b.addEventListener('click', () => pick(b, o));
+          return el('li', null,
+            el('span', { class: 'grow' }, ...titled(key + ':' + o.row, o.title, o.why), el('span', { class: 'sub', text: sub(o.sub) })),
+            safeUrl(o.link) ? el('a', { class: 'btn small ghost', href: o.link, target: '_blank', rel: 'noopener', text: 'View', 'aria-label': 'View: ' + o.title }) : null,
+            o.picked ? el('span', { class: 'pill ok', text: 'Picked' }) : b); })));
+        else if (!it.title) d.append(el('p', { class: 'muted', text: 'No ideas yet.' }));
+        return d;
+      });
+    }
+  };
+  function renderScreens() {
+    const list = data.screens || []; if (!list.length) return;
+    const s = list.find((x) => x.id === curScreen) || list[0];
+    $('pscreen').dataset.title = s.title;
+    // headline: how many sit at each step, in the order the steps happen
+    const n = {}; (s.items || []).forEach((it) => { n[it.status] = (n[it.status] || 0) + 1; });
+    const order = (s.steps || []).filter((x) => n[x]).concat(Object.keys(n).filter((x) => !(s.steps || []).includes(x)));
+    $('ps-status').textContent = order.map((x) => n[x] + ' ' + String(x).toLowerCase()).join(' · ') || '—';
+    const draw = SHAPES[s.shape];
+    put('ps-body', ...(draw ? draw(s) : [el('p', { class: 'muted', text: 'This screen needs a newer tomten app.' })]));
+  }
+
   // ---------- Business: the tomten kit business (PK only; read from the tomten - Business workbook) ----------
   function renderBusiness() {
     const pk = 'bizOwners' in data;
@@ -1017,7 +1074,10 @@
   // ---------- wiring ----------
   document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => go(b.dataset.go, true)));
   $('sys-btn').addEventListener('click', () => go('system', true));
-  document.querySelectorAll('.proj-seg button').forEach((b) => b.addEventListener('click', () => go(b.dataset.proj, true)));
+  // one listener for the whole switch: the buttons for elevated projects are added after load (D-048)
+  document.addEventListener('click', (ev) => { const b = ev.target.closest && ev.target.closest('.proj-seg button'); if (!b) return;
+    if (b.dataset.screen) { curScreen = b.dataset.screen; store.set('life.pscreen', curScreen); if (data) { projSeg(); renderScreens(); } }
+    go(b.dataset.proj, true); });
   document.querySelectorAll('#today-seg button').forEach((b) => b.addEventListener('click', () => { focusPick = b.dataset.focus; focusPickedAt = Date.now(); if (data) renderToday(); }));
   setInterval(() => { if (data && document.visibilityState === 'visible' && !householdOnly()) renderToday(); }, 60000);
   $('refresh').addEventListener('click', () => load(true));

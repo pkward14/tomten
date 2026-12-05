@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap">
 <script>try{var th=localStorage.getItem("tomten.theme");if(th==="light"||th==="dark")document.documentElement.dataset.theme=th;}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=40">
+<link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 <div class="lock" id="lock" hidden>
@@ -180,6 +180,17 @@
   </section>
   <!-- /DEV -->
 
+  <!-- PROJECT SCREENS: projects made Active (D-048). Drawn from data.screens; no markup per project. -->
+  <section class="screen" id="pscreen" data-title="Project" hidden>
+    <div class="seg proj-seg" role="group" aria-label="Project">
+      <button type="button" data-proj="book" aria-pressed="false">Book</button>
+      <button type="button" data-proj="business" aria-pressed="false">Business</button>
+      <button type="button" data-proj="dev" aria-pressed="false">tomten dev</button>
+    </div>
+    <p class="status" id="ps-status">—</p>
+    <div class="stack" id="ps-body"></div>
+  </section>
+
   <!-- SYSTEM -->
   <section class="screen" id="system" data-title="System" hidden>
     <p class="status" id="sys-status">—</p>
@@ -236,6 +247,6 @@
   </nav>
 </div>
 <script src="devboard.js?v=8"></script>
-<script src="app.js?v=60"></script>
+<script src="app.js?v=61"></script>
 </body>
 </html>

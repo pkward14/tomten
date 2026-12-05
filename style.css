@@ -246,3 +246,10 @@ details.rules .list { margin-top: 6px; }
 /* K-083: weigh-in box on the Repeats card */
 .weigh { display: inline-flex; gap: 6px; align-items: center; }
 .weigh input.num { width: 5.5em; font: inherit; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); min-height: 36px; }
+
+/* Elevated projects (D-048): one fold per row of a pick list */
+#ps-body { display: grid; gap: 12px; margin-top: 12px; }
+.pick summary .pill { float: right; font-weight: 400; }
+.pick .chosen { margin: 0 0 6px; }
+.pick .chosen .sub { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.pick .list li .btn { align-self: flex-start; }
