@@ -993,7 +993,13 @@
     const fr = (data.friction || []).filter((f) => f.Kind);
     const median = (a) => { a = a.filter((v) => v != null).sort((x, y) => x - y); return a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null; };
     // ---- calm top (D-054, Dec 5): one sentence, four numbers, exceptions only. Detail is one tap down. ----
-    const lastBy = {}; runsAll.forEach((r) => { lastBy[r.Adapter] = r; });
+    // Routines in the last 26 hours only, each under its one staff name (Lists > Staff name, D-035), so a retired name
+    // or an old failure never counts against today, and two spellings of one routine count once.
+    const staffName = {}; (data.lists || []).filter((r) => r.List === 'Staff name' && r.Value).forEach((r) => { staffName[String(r.Value).trim().toLowerCase()] = String(r.Meaning || r.Value).trim(); });
+    const sname = (a) => staffName[String(a || '').trim().toLowerCase()] || String(a || '').trim();
+    const recent = Date.now() - 26 * 3600 * 1000;
+    const lastBy = {}; runsAll.filter((r) => { const d = new Date(String(r.Started).replace(' ', 'T')); return !isNaN(d) && d.getTime() >= recent && !/^chat$/i.test(r.Trigger || ''); })
+      .forEach((r) => { lastBy[sname(r.Adapter)] = r; });
     const routines = Object.keys(lastBy), badRuns = routines.filter((k) => !/^(OK|Skipped)$/.test(lastBy[k].Status || ''));
     const ages = src.map((r) => num(r['Hours since success'])).filter((v) => v != null), oldest = ages.length ? Math.max(...ages) : null;
     const age = (h) => h == null ? '—' : h < 1 ? 'under 1h' : h < 48 ? Math.round(h) + 'h' : Math.round(h / 24) + 'd';
