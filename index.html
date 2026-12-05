@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap">
 <script>try{var th=localStorage.getItem("tomten.theme");if(th==="light"||th==="dark")document.documentElement.dataset.theme=th;}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=41">
+<link rel="stylesheet" href="style.css?v=42">
 </head>
 <body>
 <div class="lock" id="lock" hidden>
@@ -194,29 +194,26 @@
   <!-- SYSTEM -->
   <section class="screen" id="system" data-title="System" hidden>
     <p class="status" id="sys-status">—</p>
-    <div class="chips" id="sys-sources"></div>
-    <details class="card fold"><summary>Last 24 hours</summary><ul class="list" id="sys-runs"></ul></details>
-    <div class="kpis" id="sys-kpis"></div>
-    <div class="grid2">
-      <div class="card"><h2>Time lost</h2><div id="sys-pareto"></div></div>
-      <div class="card"><h2>Hotspots</h2><div id="sys-hot"></div></div>
-    </div>
-    <div class="card"><h2>Routines</h2><ul class="list" id="sys-adapters"></ul></div>
-    <div class="card"><h2>Health</h2><div id="sys-health"></div></div>
-    <div class="grid2">
-      <div class="card"><h2>Snags</h2><ul class="list" id="sys-friction"></ul></div>
-      <details class="card fold"><summary>Releases</summary><ul class="list" id="sys-releases"></ul></details>
-    </div>
-    <details class="card fold"><summary>Backlog</summary><ul class="list" id="sys-backlog"></ul></details>
-    <div class="card" id="sys-rules-card" hidden><h2>Rules</h2><div id="sys-rules"></div></div>
-    <div class="card"><h2>Household</h2><ul class="list" id="sys-members"></ul></div>
-    <div class="card" id="sys-changes-card" hidden><h2>Changes</h2><ul class="list" id="sys-changes"></ul></div>
-    <div class="card"><h2>Devices</h2><ul class="list" id="sys-access"></ul><div id="sys-newkey" hidden aria-live="polite"></div></div>
-    <div class="card"><h2>Appearance</h2><div class="seg" id="theme-seg" role="group" aria-label="Appearance">
+    <p class="muted small" id="sys-proof"></p>
+    <div class="kpis four" id="sys-kpis"></div>
+    <ul class="list card" id="sys-problems" hidden></ul>
+    <details class="card fold" id="sys-f-routines"><summary>Routines</summary><ul class="list" id="sys-adapters"></ul><h3>Last 24 hours</h3><ul class="list" id="sys-runs"></ul></details>
+    <details class="card fold" id="sys-f-sources"><summary>Sources</summary><div class="chips" id="sys-sources"></div></details>
+    <details class="card fold" id="sys-f-snags"><summary>Snags</summary>
+      <div class="grid2"><div><h3>Time lost</h3><div id="sys-pareto"></div></div><div><h3>Hotspots</h3><div id="sys-hot"></div></div></div>
+      <ul class="list" id="sys-friction"></ul></details>
+    <details class="card fold" id="sys-f-trends"><summary>Trends</summary><div id="sys-health"></div></details>
+    <details class="card fold" id="sys-f-more"><summary>More</summary>
+    <div id="sys-rules-card" hidden><h3>Rules</h3><div id="sys-rules"></div></div>
+    <h3>Household</h3><ul class="list" id="sys-members"></ul>
+    <div id="sys-changes-card" hidden><h3>Changes</h3><ul class="list" id="sys-changes"></ul></div>
+    <h3>Devices</h3><ul class="list" id="sys-access"></ul><div id="sys-newkey" hidden aria-live="polite"></div>
+    <h3>Appearance</h3><div class="seg" id="theme-seg" role="group" aria-label="Appearance">
       <button type="button" data-theme-pick="">Auto</button>
       <button type="button" data-theme-pick="light">Light</button>
       <button type="button" data-theme-pick="dark">Dark</button>
-    </div></div>
+    </div>
+    </details>
     <details class="card fold" id="conn-fold"><summary>This device</summary>
       <p class="muted small" id="lock-state"></p>
       <div class="actions"><button class="btn" id="lock-toggle" type="button">Turn on Face ID lock</button></div>
@@ -247,6 +244,6 @@
   </nav>
 </div>
 <script src="devboard.js?v=8"></script>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>

@@ -253,3 +253,12 @@ details.rules .list { margin-top: 6px; }
 .pick .chosen { margin: 0 0 6px; }
 .pick .chosen .sub { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
 .pick .list li .btn { align-self: flex-start; }
+
+/* calm System top (D-054): tiles are buttons that open their detail; colour only on the exception */
+.kpi.tap { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+.kpi.tap.warn { border-color: var(--warn, #b4552d); }
+.kpis.four { grid-template-columns: 1fr 1fr; margin-top: 14px; }
+@media (min-width: 700px) { .kpis.four { grid-template-columns: repeat(4, 1fr); } }
+#system .fold h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
+#sys-proof { margin: 4px 0 0; }
+#sys-problems { padding: 2px 14px; margin-top: 10px; }

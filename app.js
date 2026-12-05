@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '66'; // bump with version.txt on every release
+  const BUILD = '67'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -933,8 +933,6 @@
     const stale = src.filter((r) => r['Fresh?'] === 'Stale');
     const fresh = src.filter((r) => r['Fresh?'] === 'Fresh');
     const unknown = src.filter((r) => r['Fresh?'] === 'Unknown');
-    $('sys-status').textContent = stale.length ? stale.map((r) => r.Source).join(', ') + ' out of date' : fresh.length ? 'All sources fresh' : 'Waiting for first runs';
-    $('sys-dot').hidden = !stale.length;
     const revokeBtn = (label) => { const b = el('button', { class: 'btn small ghost', type: 'button', text: 'Switch off' });
       b.addEventListener('click', async () => {
         if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Tap again to switch off'; return; }
@@ -981,15 +979,34 @@
     // ---- insights ----
     const runsAll = (data.runs || []).filter((r) => r['Run ID']);
     const fr = (data.friction || []).filter((f) => f.Kind);
-    const okRate = runsAll.length ? runsAll.filter((r) => r.Status === 'OK').length / runsAll.length : null;
     const median = (a) => { a = a.filter((v) => v != null).sort((x, y) => x - y); return a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null; };
-    const lost = fr.reduce((a, f) => a + (num(f['Minutes lost (est.)']) || 0), 0);
-    const healthDays = new Set((data.health || []).map((h) => h.Date)).size;
+    // ---- calm top (D-054, Dec 5): one sentence, four numbers, exceptions only. Detail is one tap down. ----
+    const lastBy = {}; runsAll.forEach((r) => { lastBy[r.Adapter] = r; });
+    const routines = Object.keys(lastBy), badRuns = routines.filter((k) => !/^(OK|Skipped)$/.test(lastBy[k].Status || ''));
+    const ages = src.map((r) => num(r['Hours since success'])).filter((v) => v != null), oldest = ages.length ? Math.max(...ages) : null;
+    const age = (h) => h == null ? '—' : h < 1 ? 'under 1h' : h < 48 ? Math.round(h) + 'h' : Math.round(h / 24) + 'd';
+    const probs = [
+      ...badRuns.map((k) => ({ name: k, sub: String(lastBy[k].Started || ''), pill: lastBy[k].Status || 'Failed', cls: lastBy[k].Status === 'Partial' ? 'warn' : 'bad', fold: 'sys-f-routines' })),
+      ...stale.map((r) => ({ name: r.Source, sub: r['Hours since success'] ? age(num(r['Hours since success'])) + ' old' : '', pill: 'out of date', cls: 'bad', fold: 'sys-f-sources' })),
+      ...unknown.map((r) => ({ name: r.Source, sub: '', pill: 'not checked', cls: '', fold: 'sys-f-sources' }))];
+    const real = probs.filter((p) => p.cls);
+    $('sys-status').textContent = !src.length && !routines.length ? 'Nothing checked yet.'
+      : real.length ? real[0].name + ' needs a look.' + (real.length > 1 ? ' ' + (real.length - 1) + ' more.' : '')
+      : unknown.length ? unknown.length + ' not checked yet.' : 'Everything’s running.';
+    $('sys-proof').textContent = [routines.length ? routines.length + ' routines' : '', src.length ? src.length + ' sources' : '', data.at ? 'read ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
+    const eff = (data.health || []).filter((h) => h.Indicator === 'I20 Token efficiency' && num(h.Value) != null).sort((a, b) => String(a.Date).localeCompare(String(b.Date))).pop();
+    const openFold = (id) => { const d = $(id); if (!d) return; d.open = true; d.scrollIntoView({ block: 'nearest' }); };
+    const tile = (label, value, fold, cls) => { const b = el('button', { class: 'kpi tap' + (cls ? ' ' + cls : ''), type: 'button' }, el('div', { class: 'k', text: label }), el('div', { class: 'v', text: value }));
+      b.addEventListener('click', () => openFold(fold)); return b; };
     put('sys-kpis',
-      kpi('Runs OK', okRate == null ? '—' : Math.round(okRate * 100) + '%', null, okRate != null && okRate < 0.95 ? 'warn' : ''),
-      kpi('Snags', String(fr.length), lost ? lost + ' min' : ''),
-      kpi('Fresh', fresh.length + stale.length ? Math.round(fresh.length / (fresh.length + stale.length) * 100) + '%' : '—', null, stale.length ? 'warn' : ''),
-      healthDays < 15 ? kpi('Baseline', healthDays + '/15 days') : null);
+      tile('Routines', routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length : '—', 'sys-f-routines', badRuns.length ? 'warn' : ''),
+      tile('Oldest data', age(oldest), 'sys-f-sources', stale.length ? 'warn' : ''),
+      tile('Problems', String(real.length), real.length ? (real[0].fold) : 'sys-f-snags', real.length ? 'warn' : ''),
+      tile('Efficiency', eff ? String(Math.round(num(eff.Value))) : '—', 'sys-f-trends', eff && num(eff.Value) < 70 ? 'warn' : ''));
+    $('sys-problems').hidden = !probs.length;
+    $('sys-problems').replaceChildren(...probs.map((p) => el('li', null, el('span', { class: 'grow' }, p.name, p.sub ? el('span', { class: 'sub', text: p.sub }) : null), el('span', { class: 'pill ' + p.cls, text: p.pill }))));
+    if (badRuns.length) $('sys-f-routines').open = true;
+    if (stale.length) $('sys-f-sources').open = true;
     const bars = (rows, unit) => rows.length ? el('div', { class: 'bars' }, ...rows.map(([label, v, sub]) => el('div', { class: 'bar' }, el('span', { class: 'bl', text: label }), el('span', { class: 'bt' }, el('i', { style: 'width:' + Math.max(3, v / rows[0][1] * 100) + '%' })), el('span', { class: 'bv', text: sub })))) : el('p', { class: 'muted', text: 'None.' });
     const byKind = {}; fr.forEach((f) => { const k = f.Kind; byKind[k] = byKind[k] || { n: 0, m: 0 }; byKind[k].n++; byKind[k].m += num(f['Minutes lost (est.)']) || 0; });
     put('sys-pareto', bars(Object.entries(byKind).map(([k, o]) => [k, o.n, o.n + (o.m ? ' · ' + o.m + ' min' : '')]).sort((a, b) => b[1] - a[1])));
@@ -1001,7 +1018,7 @@
       return el('li', null, el('span', { class: 'grow' }, k, el('span', { class: 'sub', text: [mins != null ? mins + ' min' : '', rs[rs.length - 1].Started || ''].filter(Boolean).join(' · ') })),
         el('span', { class: 'pill ' + (ok === rs.length ? 'ok' : 'warn'), text: ok + '/' + rs.length + ' OK' }));
     }), 'None yet.');
-    $('sys-sources').replaceChildren(...src.filter((r) => r['Fresh?'] !== 'n/a' || r.Status === 'Live').map((r) => el('span', { class: 'chip ' + (r['Fresh?'] === 'Fresh' ? 'ok' : r['Fresh?'] === 'Stale' ? 'bad' : r['Fresh?'] === 'Unknown' ? 'warn' : ''), title: (r.Notes || '') }, el('i'), r.Source + (r['Hours since success'] ? ' · ' + r['Hours since success'] + 'h' : r['Fresh?'] === 'Unknown' ? ' · no run yet' : ''))));
+    $('sys-sources').replaceChildren(...src.filter((r) => r['Fresh?'] !== 'n/a' || r.Status === 'Live').map((r) => el('span', { class: 'chip ' + (r['Fresh?'] === 'Fresh' ? '' : r['Fresh?'] === 'Stale' ? 'bad' : r['Fresh?'] === 'Unknown' ? 'warn' : ''), title: (r.Notes || '') }, el('i'), r.Source + (r['Hours since success'] ? ' · ' + r['Hours since success'] + 'h' : r['Fresh?'] === 'Unknown' ? ' · no run yet' : ''))));
     const since = Date.now() - 24 * 3600 * 1000;
     const runs = (data.runs || []).filter((r) => r['Run ID']).filter((r) => { const d = new Date(String(r.Started).replace(' ', 'T')); return isNaN(d) || d.getTime() >= since; }).reverse();
     fill('sys-runs', runs.map((r) => el('li', null, el('span', { class: 'grow' }, r.Adapter, el('span', { class: 'sub', text: [String(r.Started || '').replace(/^\d{4}-\d{2}-\d{2}\s*/, ''), r['Duration (min)'] ? r['Duration (min)'] + ' min' : ''].filter(Boolean).join(' · ') })), el('span', { class: 'pill ' + (r.Status === 'OK' ? 'ok' : r.Status === 'Partial' || r.Status === 'Skipped' ? 'warn' : 'bad'), text: r.Status || '?' }))), 'None.');
@@ -1020,13 +1037,9 @@
         pts.length ? chart(pts, lim) : null);
     }));
     fill('sys-friction', (data.friction || []).slice(-10).reverse().map((f) => el('li', null, el('span', { class: 'grow' }, f['What happened'], el('span', { class: 'sub', text: f.Feature || '' })), el('span', { class: 'pill', text: f.Kind }))), 'None.');
-    fill('sys-releases', (data.releases || []).slice().reverse().slice(0, 8).map((r) => el('li', null, el('span', { class: 'grow' }, clip(r['What changed'], 70), el('span', { class: 'sub', text: [r['Release ID'], r.Date].filter(Boolean).join(' · ') })))), 'None yet.');
-    const bl = (data.backlog || []).filter((b) => !/^done$/i.test(b.Status || '') && !/folded/i.test(b.Status || '')).sort((a, b) => (num(b.Score) || 0) - (num(a.Score) || 0));
-    fill('sys-backlog', bl.map((b) => el('li', null, el('span', { class: 'grow' }, clip(b.Idea, 70), el('span', { class: 'sub', text: b['Backlog ID'] || '' })), el('span', { class: 'pill', text: b.Status || '' }))), 'Empty.');
     // empty insight cards say nothing: hide them
-    $('sys-pareto').closest('.grid2').hidden = !fr.length;
-    $('sys-health').closest('.card').hidden = !inds.length;
-    $('sys-friction').closest('.card').hidden = !(data.friction || []).length;
+    $('sys-f-trends').hidden = !inds.length;
+    $('sys-f-snags').hidden = !fr.length;
     renderRules();
   }
 
