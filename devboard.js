@@ -467,7 +467,5 @@
     draw();
   }
 
-  // The two numbers the System screen's gauges read (D-055): the same pace and efficiency the board draws, never a second sum.
-  const pace = (input) => launchPace(model(input), () => true);
-  window.TomtenDev = { render, model, pace };
+  window.TomtenDev = { render, model };
 })();

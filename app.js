@@ -998,25 +998,7 @@
     $('sys-status').textContent = needs.length ? needs.length + (needs.length === 1 ? ' thing needs you.' : ' things need you.') : 'Nothing needs you.';
     $('sys-proof').textContent = [!src.length && !routines.length ? 'Nothing checked yet' : probs.length ? who + ' is on ' + probs.length : '',
       routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length + ' routines ran' : '', oldest != null ? 'oldest data ' + age(oldest) : '', data.at ? 'checked ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
-    // Speedometer and rev counter (PK, Dec 5): how fast work is getting done, and what it costs to do it. Each is one
-    // half-dial with a tick at the mark to beat: pace against what is being added a day, efficiency against its target.
-    const SV = 'http://www.w3.org/2000/svg', sv = (t, at) => { const n = document.createElementNS(SV, t); for (const k in at) n.setAttribute(k, at[k]); return n; };
-    const gauge = (label, v, max, mark, big, sub, good, fold) => {
-      const pt = (x, r) => { const an = Math.PI * (1 - Math.max(0, Math.min(1, x / max))); return [60 + r * Math.cos(an), 62 - r * Math.sin(an)]; };
-      const g = sv('svg', { viewBox: '0 0 120 68', role: 'img', 'aria-label': label + ': ' + big + '. ' + sub });
-      g.append(sv('path', { d: 'M12 62 A48 48 0 0 1 108 62', fill: 'none', stroke: 'var(--tint)', 'stroke-width': 9, 'stroke-linecap': 'round' }));
-      if (v != null) g.append(sv('path', { d: 'M12 62 A48 48 0 0 1 108 62', fill: 'none', stroke: good ? 'var(--fg)' : 'var(--warn)', 'stroke-width': 9, 'stroke-linecap': 'round', pathLength: 100, 'stroke-dasharray': Math.round(Math.max(0, Math.min(1, v / max)) * 100) + ' 100' }));
-      if (mark != null) { const i = pt(mark, 40), o = pt(mark, 56); g.append(sv('line', { x1: i[0], y1: i[1], x2: o[0], y2: o[1], stroke: 'var(--accent)', 'stroke-width': 2.5, 'stroke-linecap': 'round' })); }
-      const b = el('button', { class: 'kpi tap gauge', type: 'button' }, el('div', { class: 'k', text: label }), g, el('div', { class: 'v', text: big }), el('div', { class: 'sub', text: sub }));
-      b.addEventListener('click', () => { if (fold === 'dev') go('dev', true); else { const dd = $(fold); if (dd) { dd.open = true; dd.scrollIntoView({ block: 'nearest' }); } } }); return b; };
-    const eff = (data.health || []).filter((h) => h.Indicator === 'I20 Token efficiency' && num(h.Value) != null).sort((a, b) => String(a.Date).localeCompare(String(b.Date))).pop();
-    const effT = (() => { const l = (data.lists || []).find((r) => r.List === 'Indicator' && r.Value === 'I20 Token efficiency'); const m = l && String(l.Target || '').match(/\d+/); return m ? Number(m[0]) : 80; })();
-    const P = (data.backlog || []).length && window.TomtenDev && window.TomtenDev.pace ? window.TomtenDev.pace({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], today: todayIso() }) : null;
-    const r1 = (x) => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
-    put('sys-kpis',
-      P ? gauge('Pace', P.rate, Math.max(P.rate, P.inflow, 1) * 1.25, P.inflow, r1(P.rate) + ' a day', P.net > 0 ? 'done ' + r1(P.rate) + ', added ' + r1(P.inflow) : r1(P.inflow) + ' added a day: not gaining', P.net > 0, 'dev') : null,
-      eff ? gauge('Efficiency', num(eff.Value), 100, effT, String(Math.round(num(eff.Value))), 'target ' + effT, num(eff.Value) >= effT, 'sys-f-trends') : null);
-    $('sys-kpis').hidden = !P && !eff;
+    $('sys-kpis').hidden = true; // pace and efficiency are the dev project's gauges, on the dev board (D-056), not here
     $('sys-problems').hidden = !needs.length;
     $('sys-problems').replaceChildren(...needs.map((t) => el('li', null, el('span', { class: 'grow' }, clip(t.Item, 80), t['Next step'] ? el('span', { class: 'sub', text: clip(String(t['Next step']).split(/(?<=[.:])\s/)[0], 110) }) : null))));
     $('sys-f-on').hidden = !probs.length;
