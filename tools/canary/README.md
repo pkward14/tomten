@@ -4,7 +4,7 @@ Weekly proof that a fresh tomten would still work, without touching anyone's rea
 
 1. `node engine-test.js <kit>/engine/Code.gs` and again with `--bound`: the engine against made-up sheets (keys, scopes, captures, closing to-dos, switches, app opens, building tabs from Schema).
 2. `npm install && node app-audit.js`: the app with made-up data, every screen, light and dark, through axe-core.
-3. `python3 versions.py . <kit>/engine/Code.gs`: the app build and kit version agree everywhere they are written. It also prints a WARN line (not a failure) when latest.json is 1.4.0 or later but has no `update_url`/`update_sha256` yet (K-094).
+3. `python3 versions.py . <kit>/engine/Code.gs`: the app build agrees everywhere the app writes it, the kit's embedded build matches latest.json and is never ahead (it may trail by dev-board-only builds, with a WARN, B-052), and the kit version agrees. It also prints a WARN line (not a failure) when latest.json is 1.4.0 or later but has no `update_url`/`update_sha256` yet (K-094).
 4. `node update-test.js <kit>/engine/Code.gs` (K-078): builds a pretend next release with `tools/make_update.py`, signed by a throwaway key, and checks the engine installs it only when the fingerprint, the tomten signature and the version all check out, and goes back when the pin is cleared. Kits before 1.4.0 skip it.
 
 Each prints a last line starting `CANARY OK` or `CANARY FAIL`. A real install on a test Google account still needs a person to click Allow on Google's permission screen, so that part stays a manual step before each release.

@@ -1,8 +1,8 @@
 """tomten canary, part 3 (K-019, C16): the app build is the same everywhere it is written.
 
 Usage: python3 versions.py <repo root> <path to the kit's engine/Code.gs>
-Checks version.txt, BUILD in app.js, the ?v tags and cache name, site/latest.json app_build and the kit's KIT_APP_BUILD
-and KIT_VERSION (and the kit version shown inside the embedded app). Exit code 1 on any mismatch."""
+Checks version.txt, BUILD in app.js, the ?v tags and cache name (all must match), site/latest.json app_build and the
+kit's KIT_APP_BUILD (must match each other and not be ahead; trailing is a WARN), and KIT_VERSION (and the kit version shown inside the embedded app). Exit code 1 on any mismatch."""
 import json, re, sys, pathlib
 root, gs = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).read_text()
 v = (root / 'version.txt').read_text().strip()
@@ -13,10 +13,15 @@ idx = (root / 'index.html').read_text()
 got = {
   'app.js BUILD': re.search(r"const BUILD = '(\d+)'", app).group(1),
   'sw.js CACHE': re.search(r"tomten-shell-v(\d+)", sw).group(1),
-  'latest.json app_build': str(latest['app_build']),
-  'kit KIT_APP_BUILD': re.search(r"const KIT_APP_BUILD = '?(\d+)'?", gs).group(1),
 }
 bad = [f'{k} is {x}, version.txt is {v}' for k, x in got.items() if x != v]
+# The owner edition (kit KIT_APP_BUILD, announced by latest.json app_build) may trail the app by builds that changed
+# only PK's dev board, which build_owner_app.py strips (B-052, Dec 5): those two must agree with each other and never be
+# ahead of the app; trailing is a WARN so a dev-board build no longer forces a kit release or a stale app.js BUILD.
+kb = re.search(r"const KIT_APP_BUILD = '?(\d+)'?", gs).group(1); lb = str(latest['app_build'])
+if kb != lb: bad.append(f'latest.json app_build is {lb}, kit KIT_APP_BUILD is {kb}')
+elif int(kb) > int(v): bad.append(f'kit KIT_APP_BUILD {kb} is ahead of version.txt {v}')
+elif kb != v: print(f'WARN: kit embeds app build {kb}, app is {v}: fine if builds {int(kb) + 1}-{v} changed only devboard.js; otherwise cut a kit release')
 for tag in ('style.css', 'app.js'):
   a = re.search(tag.replace('.', r'\.') + r'\?v=(\d+)', idx); b = re.search(tag.replace('.', r'\.') + r'\?v=(\d+)', sw)
   if not a or not b or a.group(1) != b.group(1): bad.append(f'{tag} ?v tag differs between index.html and sw.js')
