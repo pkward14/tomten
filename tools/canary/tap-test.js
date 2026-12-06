@@ -105,6 +105,44 @@ const views = []; // B-087 1b: what the app said it showed
     ok('on open the stored copy is on screen at once, and the line says how old it is while the read is on its way', rows > 0 && /^Updating… showing 7:05/.test(fresh), fresh + ' | ticks ' + rows);
     await c2.close();
   }
+  { // B-093: a block tap (15 min later, skip) shows at once; a refusal puts the block back with one plain line.
+    // Its own page in a time zone where it is about 10 AM now, so the Today hero shows the plan whatever the hour here.
+    const k = ((10 - new Date().getUTCHours()) % 24 + 24) % 24, off = k > 14 ? k - 24 : k; // UTC+off, inside Etc/GMT's range
+    const tz = off === 0 ? 'Etc/GMT' : 'Etc/GMT' + (off > 0 ? '-' : '+') + Math.abs(off);
+    const loc = new Date(Date.now() + off * 3600e3), day = loc.toISOString().slice(0, 10), nowM = loc.getUTCHours() * 60 + loc.getUTCMinutes();
+    const ck = (n) => { const h = Math.floor(n / 60), mm = n % 60; return ((h % 12) || 12) + ':' + String(mm).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
+    const s3 = Object.assign({}, sample, { at: day + 'T10:00:00', today: day, can: ['block', 'undo', 'view'], admin: [], rhythms: [],
+      schedule: [{ _row: 2, Date: day, Start: ck(nowM + 30), End: ck(nowM + 90), Block: 'Write chapter', 'What to do': 'Draft' }, { _row: 3, Date: day, Start: ck(nowM + 120), End: ck(nowM + 150), Block: 'Email', 'What to do': 'Inbox' }] });
+    const c3 = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: tz });
+    const asks = [];
+    await c3.route('https://backend.example/**', async (rt) => { const q = rt.request();
+      if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(s3) });
+      const body = JSON.parse(q.postData() || '{}'); if (body.action !== 'block') return rt.fulfill({ body: 'ok' });
+      asks.push(body); await new Promise((res) => setTimeout(res, 2000));
+      if (body.do === 'skip') return rt.fulfill({ body: 'refused: Schedule is held by Chat: plan (until 11:00)' });
+      const x = s3.schedule.find((r) => r._row === body.row); x.Start = ck(nowM + 45); x.End = ck(nowM + 105); x.Block = 'Write chapter (was ' + body.start + ')';
+      return rt.fulfill({ body: 'ok moved' }); });
+    await c3.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p3 = await c3.newPage();
+    await p3.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p3.waitForTimeout(1500);
+    const hero = () => p3.$eval('#today-hero', (x) => x.textContent);
+    if (await p3.$('button[aria-label="Push Write chapter 15 minutes later"]')) {
+      await p3.click('button[aria-label="Push Write chapter 15 minutes later"]'); await p3.waitForTimeout(250);
+      const h1 = await hero();
+      ok('B-093: 15 min later shows the block at its new time at once, before the engine answers (2 s)', h1.indexOf(ck(nowM + 45) + '–' + ck(nowM + 105)) !== -1 && asks.length === 1 && asks[0].start === ck(nowM + 30), h1);
+      await p3.waitForTimeout(2800);
+      ok('B-093: after the engine says ok, the refresh keeps the new time', (await hero()).indexOf(ck(nowM + 45)) !== -1, await hero());
+      await p3.click('button[aria-label^="Skip Write chapter"]'); await p3.waitForTimeout(150);
+      await p3.click('button[aria-label^="Skip Write chapter"]'); await p3.waitForTimeout(250);
+      const h2 = await hero();
+      ok('B-093: a skip takes the block off the headline at once; the next block leads', /Email/.test(h2) && !/Write chapter/.test(h2), h2);
+      await p3.waitForTimeout(2600);
+      const h3 = await hero(), ban5 = await p3.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
+      ok('B-093: a refused skip puts the block back with one plain line', /Write chapter/.test(h3) && /Not changed, so “Write chapter/.test(ban5) && /held by Chat: plan/.test(ban5) && !/refused:/.test(ban5), h3 + ' | ' + ban5);
+    } else ok('B-093: the block buttons show on Today (engine offers block)', false, await hero());
+    await c3.close();
+  }
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '76'; // bump with version.txt on every release
+  const BUILD = '77'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -339,11 +339,20 @@
     const can = (data.can || []).includes('block');
     if (!can || !r._row || r.Date !== todayIso() || /fixed|calendar|appointment|meeting|event|travel|meal|food|lunch|dinner|breakfast/i.test(r.Kind || '')) return null;
     const name = String(r.Block || r['What to do'] || '');
-    const send = async (b, extra, busy) => { const label = b.textContent; b.disabled = true; b.textContent = busy;
-      try { const res = String(await post(Object.assign({ action: 'block', row: r._row, date: r.Date, start: r.Start, name: name }, extra)));
-        if (/no time today/.test(res)) alertBanner('Something no longer fits today; your Claude will carry it to tomorrow.');
-        load(true); }
-      catch (e) { b.disabled = false; b.textContent = label; b.dataset.armed = ''; alertBanner(String(e.message).replace(/^refused: /, 'Not changed: ')); } };
+    // B-093: the block shows its new time (or leaves the headline, for a skip) at once; the engine's answer comes in the
+    // background and the refresh brings its re-flow of the rest of today. A refusal puts the block back with one plain line.
+    const clock = (n) => { n = ((n % 1440) + 1440) % 1440; const h = Math.floor(n / 60), mm = n % 60; return ((h % 12) || 12) + ':' + String(mm).padStart(2, '0') + (h < 12 ? ' AM' : ' PM'); };
+    const send = (b, extra, busy) => { b.disabled = true; b.textContent = busy;
+      const body = Object.assign({ action: 'block', row: r._row, date: r.Date, start: r.Start, name: name }, extra);
+      const keep = { Start: r.Start, End: r.End, Block: r.Block, 'What to do': r['What to do'] }, f = r.Block ? 'Block' : 'What to do';
+      if (extra.do === 'skip') r[f] = String(r[f] || '') + ' (skipped)';
+      else { const s0 = mins(r.Start), e0 = mins(r.End), d = new Date(), nowM = d.getHours() * 60 + d.getMinutes();
+        const ns = extra.do === 'later' ? Math.max(s0, nowM) + (Number(extra.minutes) || 15) : mins(extra.to);
+        if (s0 != null && ns != null) { r.Start = clock(ns); if (e0 != null) r.End = clock(ns + (e0 - s0)); } }
+      render();
+      post(body).then((res) => { if (/no time today/.test(String(res))) alertBanner('Something no longer fits today; your Claude will carry it to tomorrow.'); load(true); })
+        .catch((e) => { Object.assign(r, keep); render();
+          alertBanner('Not changed, so “' + clip(name, 60) + '” is back at ' + keep.Start + ': ' + String(e.message || e).replace(/^refused:\s*/, '')); }); };
     const later = el('button', { class: 'btn small', type: 'button', text: '15 min later', 'aria-label': 'Push ' + name + ' 15 minutes later' });
     later.addEventListener('click', () => send(later, { do: 'later', minutes: 15 }, 'Moving…'));
     const when = el('input', { type: 'time', step: '300', 'aria-label': 'New start time for ' + name, value: (() => { const n = mins(r.Start); return n == null ? '' : String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'); })() });
@@ -381,7 +390,7 @@
     const done = (live && field('Done today') === 'Yes') || /done/i.test(week.Status || '');
     // a block is behind you once its time has passed or it's marked done (✓ in the Schedule, or today's workout logged)
     const endOf = (r) => { const e = mins(r.End); return e != null ? e : mins(r.Start) + 30; };
-    const markedDone = (r) => /✓|\bdone\b/i.test(r.Block || '') ||
+    const markedDone = (r) => /✓|\bdone\b|\((skipped|no time today)\)/i.test(r.Block || '') || // B-093: a skipped block leaves the headline too
       (done && /workout/i.test(r.Kind || '') && !/walk|mobility|stretch/i.test(r.Block || ''));
     const behind = (r) => live && (markedDone(r) || endOf(r) <= now);
     const left = live ? sched.filter((r) => !behind(r)) : sched;
