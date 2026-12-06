@@ -59,7 +59,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_ };', ctx);
+vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -256,6 +256,15 @@ if (/READ_CACHE_SECONDS/.test(src)) {
     ok('K-023 the sheet itself keeps the full text and the old row', books.SYS.Backlog.v[1][2].length === 2000 && T.v.some((r) => r[7] === 'H-old'));
     T.v = T.v.filter((r) => ['H-old', 'H-nodate', 'H-today'].indexOf(r[7]) === -1); delete books.SYS.Backlog; store.clear();
   }
+  if (E.bug_) { // K-023 section 2: the engine's bug log (Ragnar's rgBug_)
+    const none = E.bug_('upkeep', new Error('no Friction tab yet'));
+    books.SYS.Friction = new Sheet('Friction', [['Logged at', 'Kind', 'Surface', 'What happened', 'Feature', 'Minutes lost (est.)', 'Source', 'Backlog ID']]);
+    const a = E.bug_('upkeep', new Error('Sheet not found')), b = E.bug_('upkeep', new Error('Sheet not found')), c = E.bug_('inbox', new Error('Sheet not found'));
+    const F = books.SYS.Friction.v;
+    ok('K-023 an engine error is logged once as a Friction Bug row', a === 'logged' && b === 'seen' && c === 'logged' && F.length === 3 && F[1][1] === 'Bug' && F[1][2] === 'Engine' && F[1][3] === 'upkeep: Sheet not found' && F[1][4] === 'upkeep', [a, b, c, F.length].join(' '));
+    ok('K-023 the bug log never throws when there is no Friction tab', none === 'no Friction tab', none);
+    delete books.SYS.Friction;
+  } else res.push(['SKIP', 'K-023 bug log (this engine does not have it yet)', '']);
   ctx.CacheService = real;
 }
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
