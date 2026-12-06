@@ -59,7 +59,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -283,6 +283,30 @@ if (/function projectNext_/.test(src)) { // K-023 section 2: projects follow the
   ok('K-023 each project change is logged with Before and After', logs.length === 2 && logs[0][7] === 'Plant once the soil is in' && /^H-rp06 done/.test(logs[0][8]), logs.length);
   HH.Projects = keepP; HH.Admin.v = HH.Admin.v.filter((x) => x[7] !== 'H-rp06');
 } else res.push(['SKIP', 'K-023 projects follow their to-dos (this engine does not have it yet)', '']);
+if (E.drift) { // K-023 section 2: the daily drift check (Ragnar's rgDrift, B-052): Schema columns against real headers
+  const keepS = books.SYS.Schema, HH = books.HOUSEHOLD_ID_xxxxxxxxxxxx, PV = books.PRIVATE_ID_xxxxxxxxxxxxxx, adminHead = HH.Admin.v[0].join('|');
+  const SH = ['Table ID', 'Workbook', 'Spreadsheet ID', 'Tab', 'One row per', 'Columns'];
+  books.SYS.Schema = new Sheet('Schema', [SH,
+    ['H-admin', 'Household', 'HOUSEHOLD_ID_xxxxxxxxxxxx', 'Admin', 'to-do', HH.Admin.v[0].filter((h) => h !== '').join(' | ')],
+    ['P-tasks', 'Private', 'PRIVATE_ID_xxxxxxxxxxxxxx', 'Tasks', 'to-do', ADMIN_HEAD.map((h) => (h === 'Due' ? 'Due (date)' : h)).join(' | ')],
+    ['B-sales', 'Business', '', 'Sales', 'sale', 'Date | Amount'],
+    ['S-now', 'System', '', 'Now', '(layout) formulas', 'A | B'],
+    ['P-sched', 'Private', 'PRIVATE_ID_xxxxxxxxxxxxxx', 'Schedule', 'block', 'Date | Start | What to do']]);
+  books.SYS.Checks = new Sheet('Checks', [['Check ID', 'What it checks', 'Last result', 'Last run', 'Note'], ['C07', 'Sheets match Schema', '', '', '']]);
+  books.SYS.Friction = new Sheet('Friction', [['Logged at', 'Kind', 'Surface', 'What happened', 'Feature', 'Minutes lost (est.)', 'Source', 'Backlog ID']]);
+  const r1 = E.drift(), C = books.SYS.Checks.v[1];
+  ok('K-023 drift: matching headers pass, "(date)" notes and skipped rows ignored', r1 === 'Pass 3 checked, 0 differ' && C[2] === 'Pass' && /3 tables checked, all match/.test(C[4]) && books.SYS.Friction.v.length === 1, r1 + ' | ' + C[4]);
+  const keepT = PV.Tasks.v[0].slice(); PV.Tasks.v[0][3] = 'Due by'; PV.Tasks.v[0][4] = 'State';
+  const keepSched = PV.Schedule; delete PV.Schedule;
+  const r2 = E.drift(), F = books.SYS.Friction.v;
+  ok('K-023 drift: a renamed column and a missing tab fail C07 with each difference', /^Fail 2 checked, 2 differ/.test(r2) && C[2] === 'Fail' && /P-tasks column 5: Schema "Status", sheet "State"/.test(C[4]) && /P-sched: no tab "Schedule"/.test(C[4]), r2 + ' | ' + C[4]);
+  ok('K-023 drift: a difference adds one Friction Bug row', F.length === 2 && F[1][1] === 'Bug' && F[1][4] === 'drift' && /2 tables differ from the Schema tab/.test(F[1][3]), F.length + ' ' + (F[1] || [])[3]);
+  const sheetsSame = HH.Admin.v[0].join('|') === adminHead && PV.Tasks.v[0][4] === 'State';
+  ok('K-023 drift reads only: no header is changed', sheetsSame);
+  PV.Tasks.v[0] = keepT; PV.Schedule = keepSched;
+  ok('K-023 drift: the daily run waits for 9 PM and never runs on an unreadable clock', E.driftDaily_() === '', 'ran');
+  books.SYS.Schema = keepS; delete books.SYS.Checks; delete books.SYS.Friction;
+} else res.push(['SKIP', 'K-023 drift check (this engine does not have it yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
 res.forEach((x) => console.log(x.join(' | ')));
 // Known open bugs, expected to fail until their Backlog row is decided. Anything else failing fails the canary.
