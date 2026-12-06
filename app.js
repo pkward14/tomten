@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '74'; // bump with version.txt on every release
+  const BUILD = '75'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -102,7 +102,7 @@
         data = j; last = Date.now(); store.set('life.cache', JSON.stringify(j));
         if (pendingDone.size) (data.admin || []).forEach((r) => { if (pendingDone.has(r.ID)) r.Status = 'Done'; }); // a tick still on its way stays ticked (B-093)
         if (pendingPantry.size) (data.pantry || []).forEach((r) => { if (pendingPantry.has(r.Item)) r.Status = pendingPantry.get(r.Item); });
-        markSeen(j);
+        markSeen(j); tellView(shown, true);
         loadFeeds();
         $('banner').hidden = !installHint;
         render();
@@ -140,6 +140,18 @@
   function markSeen(j) {
     const d = j && j.today; if (!d || !(j.can || []).includes('seen') || store.get('tomten.seen') === d) return;
     post({ action: 'seen' }).then(() => store.set('tomten.seen', d)).catch(() => {});
+  }
+  // B-087 1b: tell the engine which view is showing, so Ragnar's first-view guess (D-080) can learn from what is
+  // looked at. Only to an engine that keeps views (its read lists 'view' in can); once per view per 10 minutes; in the
+  // background, never in the way of a tap. The first one after opening says so.
+  let shown = 'today', firstView = true; const toldView = {};
+  function tellView(name, fromLoad) {
+    if (!name || !data || !(data.can || []).includes('view')) return;
+    const sc = $(name), label = PROJ.includes(name) ? 'projects: ' + ((sc && sc.dataset.title) || name) : name;
+    const t = Date.now(); if (toldView[label] && t - toldView[label] < 600000) return;
+    if (fromLoad && !firstView) return; // a refresh is not a new look
+    toldView[label] = t; const first = firstView; firstView = false;
+    post({ action: 'view', view: label, first }).catch(() => {});
   }
   // B-093: a done tap answers at once. The row shows Done before the engine replies; the call goes in the background,
   // and a refusal puts the row back with one plain line. IDs still on their way stay Done across a refresh.
@@ -184,6 +196,7 @@
     $('sys-btn').setAttribute('aria-pressed', String(name === 'system'));
     if (push) history.replaceState(null, '', '#' + name);
     window.scrollTo(0, 0);
+    shown = name; tellView(name);
   }
   function showSetup(note) { if (note) $('setup-note').textContent = note; if (HOSTED) { $('setup-form').hidden = true; if (!note) $('setup-note').textContent = 'No key in this link. Ask Claude for a new one.'; } document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== 'setup'; }); $('tabs').hidden = true; $('sys-btn').hidden = true; $('fresh').textContent = 'not connected'; }
 
