@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '84'; // bump with version.txt on every release
+  const BUILD = '85'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -420,6 +420,8 @@
     const cur = live ? left.find((r) => mins(r.Start) <= now) || null : null;
     const nxt = live ? left.find((r) => r !== cur) || null : sched[0];
     const meal = (data.meals || []).find((r) => r.Date === D) || {};
+    // B-090: tonight's dinner from Meals column H (Dinner Picker, RP-30); recipe codes like (RC-007) are for the sheet, not the screen
+    const dinnerText = String(meal.Dinner || '').replace(/\s*\(RC-\d+\)/g, '').replace(/\s+/g, ' ').trim();
     const eaten = (data.food || []).filter((r) => r.Date === t);
     const cal = eaten.reduce((s, r) => s + (num(r['Calories (est.)']) || 0), 0);
     const goalToday = num(target('Calorie target')) || num(((data.week || []).find((w) => w.Date === t) || {})['Calorie target']);
@@ -442,7 +444,8 @@
         el('p', { class: 'kick', text: nice(tm) }),
         el('h2', { text: session ? (restDay ? 'Rest day' : session + ' day') : 'No workout planned' }),
         items.length ? el('ul', { class: 'list plan' }, ...items) : el('p', { class: 'muted', text: sched.length ? 'A routine day.' : 'Plan lands at 5:07 PM.' }),
-        meal.Breakfast ? el('p', { class: 'muted' }, 'Breakfast: ' + meal.Breakfast) : null].filter(Boolean));
+        meal.Breakfast ? el('p', { class: 'muted' }, 'Breakfast: ' + meal.Breakfast) : null,
+        dinnerText ? el('p', { class: 'muted' }, 'Dinner: ' + dinnerText) : null].filter(Boolean));
     } else {
       // Your day: the block you're in (or the next one) is the headline; it rotates as blocks finish or get marked done
       hero.hidden = false;
@@ -467,7 +470,8 @@
         lead && safeUrl(lead.Link) ? el('p', null, el('a', { class: 'btn small', href: safeUrl(lead.Link), target: '_blank', rel: 'noopener', text: 'Open' })) : null,
         lead ? blockActions(lead) : null,
         after.length ? el('ul', { class: 'list plan then' }, ...after.map((r, i) => el('li', null, el('span', { class: 't', text: r.Start }), el('span', { class: 'grow' }, el('span', { class: 'lbl', text: i ? 'Later' : 'Then' }), bName(r))))) : null,
-        sched.length ? el('div', { class: 'prog', role: 'img', 'aria-label': pastN + ' of ' + sched.length + ' blocks done' }, ...sched.map((r, i) => el('i', { class: i < pastN ? 'on' : null }))) : null].filter(Boolean));
+        sched.length ? el('div', { class: 'prog', role: 'img', 'aria-label': pastN + ' of ' + sched.length + ' blocks done' }, ...sched.map((r, i) => el('i', { class: i < pastN ? 'on' : null }))) : null,
+        dinnerText && !eaten.some((r) => /dinner/i.test(r.Meal || '')) ? el('p', { class: 'muted dinner' }, 'Dinner tonight: ' + dinnerText) : null].filter(Boolean));
     }
 
     // the Your day card above carries now and next
