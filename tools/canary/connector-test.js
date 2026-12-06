@@ -182,6 +182,16 @@ if (HAS_APPEND) {
     const rr = call(CONN, { tool: 'append', workbook: 'System', tab: 'Runs', set: { 'Run ID': 'evening-x', Adapter: 'Evening', Started: future } });
     ok('append: a time an hour ahead of the clock is replaced with the engine\'s time and says so', rr.ok && books.SYS.Runs.v[1][3] !== future && /ahead of the engine clock/.test(rr.clock || ''), JSON.stringify([rr, books.SYS.Runs.v[1]]));
     books.SYS.Runs.v.splice(1); }
+  if (/B-088 guard/.test(src)) { // the same row sent twice is refused, naming the row already there (B-088)
+    const long = 'Engine v27: Briefs stamps rows by the zone offset, asked once per clock hour instead of per row';
+    const n0 = books.SYS.Releases.v.length, a1 = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': long, Result: 'Live' } });
+    const a2 = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': '  ' + long.replace(/ /g, '  ') + ' ', Result: 'live', Date: '2026-12-01' } });
+    ok('append: the same row sent twice is refused, naming the row already there (spaces, case and dates ignored)', a1.ok && a2.error === 'duplicate' && a2.id === a1.id && books.SYS.Releases.v.length === n0 + 1, JSON.stringify([a1, a2]));
+    const a3 = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': long, Result: 'Waits on A-x' } });
+    const a4 = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': 'Old' } });
+    ok('append: a row that differs in any column, or has no real text, still goes in', a3.ok && a4.ok && books.SYS.Releases.v.length === n0 + 3, JSON.stringify([a3, a4]));
+    books.SYS.Releases.v.splice(n0); // leave Releases as the checks below expect it
+  } else console.log('SKIP | Duplicate appends (this engine does not have the guard yet)');
   ok('append: formula columns are refused', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Pantry', set: { Item: 'Rice', 'Days left': '4' } }).error === 'formula columns');
   ok('append: a private fact never goes on the shared Household sheet', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Admin', set: { Item: 'Gift', Visibility: 'Private' } }).error === 'refused');
   ok('append: Keys and Switches are refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Keys', set: { Who: 'me' } }).error === 'not on the map' && call(CONN, { tool: 'append', workbook: 'System', tab: 'Switches', set: { Switch: 'Assistant connector', 'On/Off': 'On' } }).error === 'refused' && books.SYS.Keys.v.length === 4);
