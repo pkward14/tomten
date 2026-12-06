@@ -231,6 +231,12 @@ if (HAS_APPEND) {
   ok('write on a log: Landed on and Result may be filled in later', r.ok && books.SYS.Releases.v[3][4] === today && books.SYS.Releases.v[3][3] === 'Live', JSON.stringify(r));
   ok('write on a log: Landed on is filled only once', call(CONN, { tool: 'write', workbook: 'System', tab: 'Releases', id: 'R-011', set: { 'Landed on': '2030-01-01' } }).error === 'refused' && books.SYS.Releases.v[3][4] === today);
   ok('write on a log: any other column stays add-only', call(CONN, { tool: 'write', workbook: 'System', tab: 'Releases', id: 'R-011', set: { 'What changed': 'rewritten' } }).error === 'refused' && books.SYS.Releases.v[3][2] === 'New thing');
+  // D-098: a Decision's 'Superseded by' is filled in when a later Decision replaces it; the rest of the row stays as written.
+  books.SYS.Decisions = new Sheet('Dec', [['Decision ID', 'Date', 'Decision', 'Supersedes', 'Superseded by'], ['D-001', '2026-12-01', 'Old rule', '', '']]);
+  books.SYS.Schema.v.push(['t11', 'System', '', 'Decisions', 'Log', 'Decision ID | Date | Decision | Supersedes | Superseded by', '']);
+  r = call(CONN, { tool: 'write', workbook: 'System', tab: 'Decisions', id: 'D-001', set: { 'Superseded by': 'D-002' } });
+  ok('write on a log: a Decision\'s Superseded by may be filled in later (D-098)', r.ok && books.SYS.Decisions.v[1][4] === 'D-002', JSON.stringify(r));
+  ok('write on a log: a Decision\'s own text stays add-only', call(CONN, { tool: 'write', workbook: 'System', tab: 'Decisions', id: 'D-001', set: { Decision: 'rewritten' } }).error === 'refused' && books.SYS.Decisions.v[1][2] === 'Old rule');
   const long = 'x'.repeat(900);
   r = call(CONN, { tool: 'write', workbook: 'System', tab: 'Backlog', id: 'K-004', set: { Idea: long } });
   ok('write: a long After is cut to 300 characters in the Change log, the cell keeps it all', r.ok && books.SYS.Backlog.v[1][1] === long && /\[cut: 900 characters\]/.test(lastLog(P).After) && lastLog(P).After.length < 400, String(lastLog(P).After).length);
