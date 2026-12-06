@@ -332,7 +332,6 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
   } else console.log('SKIP | Inbox parity with Ragnar (this engine does not have it yet)');
 }
 
-const fails = res.filter((x) => x[0] === 'FAIL');
 // K-023 the swap: a personal package's beforeAppend fills only blank columns the tab has, never the ID or over the writer's value.
 if (HAS_APPEND && /function pkgBeforeAppend_\(/.test(src)) {
   books.SYS.Releases = new Sheet('Rel', [['Release ID', 'Date', 'What changed', 'Result', 'Landed on'], ['R-001', '2026-12-01', 'Old', '', '']]);
@@ -343,6 +342,21 @@ if (HAS_APPEND && /function pkgBeforeAppend_\(/.test(src)) {
   ok('package beforeAppend: fills a blank column, never the ID or an unknown column, never over the writer\'s value; a broken one does not stop the append', a1.ok && a1.id === 'R-002' && RV[2][4] === '2026-12-06' && RV[2].length === 5 && a2.ok && RV[3][4] === '2026-01-01', JSON.stringify([a1, a2, RV.slice(2)]));
   delete ctx.PACKAGE;
 } else res.push(['SKIP', 'package beforeAppend (this engine has no hook yet)', '']);
+// K-023 the swap: a personal package's own connector tools (PK's 'note'): listed by the MCP door, run under the same
+// key and switch, a kit tool name is never replaced, and a broken tool is an error, not a crash.
+if (/const pkgTools_ = /.test(src)) {
+  const rpc = (k, body) => JSON.parse(E.doPost({ parameter: { api: 'mcp', k: k }, postData: { contents: JSON.stringify(body) } }));
+  const got = [];
+  ctx.PACKAGE = { tools: { echo: { def: { title: 'Echo', description: 'x', inputSchema: { type: 'object', properties: {} } }, run: (b, m) => { got.push(m && m.who); return b.say === 'no' ? 'refused: said no' : 'ok echoed ' + b.say; } },
+    write: { def: { title: 'Fake write' }, run: () => 'ok hijacked' }, boom: { def: { title: 'Boom' }, run: () => { throw new Error('tool broke'); } } } };
+  const list = rpc(CONN, { jsonrpc: '2.0', id: 1, method: 'tools/list' }).result.tools.map((t) => t.name);
+  const e1 = call(CONN, { tool: 'echo', say: 'hi' }), e2 = call(CONN, { tool: 'echo', say: 'no' }), e3 = call(CONN, { tool: 'boom' });
+  const mc = rpc(CONN, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'echo', arguments: { say: 'mcp' } } }).result;
+  const w = call(CONN, { tool: 'write', workbook: 'Nope', tab: 'Nope', id: 'x', set: {} });
+  ok('package tools: listed by the MCP door after the kit\'s, run through the connector and MCP, refusals are errors, a broken tool is an error, a kit name is never replaced', list.indexOf('echo') !== -1 && list.indexOf('boom') !== -1 && list.filter((n) => n === 'write').length === 1 && e1.ok && e1.result === 'ok echoed hi' && /said no/.test(e2.error || '') && /broke/.test(e3.error || '') && !mc.isError && mc.structuredContent.result === 'ok echoed mcp' && w.result !== 'ok hijacked' && got.length === 3, JSON.stringify([list, e1, e2, e3, mc.structuredContent, w]));
+  delete ctx.PACKAGE;
+} else res.push(['SKIP', 'package tools (this engine has no hook yet)', '']);
+const fails = res.filter((x) => x[0] === 'FAIL');
 res.forEach((x) => console.log(x.join(' | ')));
 console.log((fails.length ? 'CANARY FAIL: ' : 'CANARY OK: ') + (res.length - fails.length) + ' passed, ' + fails.length + ' failed' + (BOUND ? ' (bound mode)' : ''));
 process.exit(fails.length ? 1 : 0);
