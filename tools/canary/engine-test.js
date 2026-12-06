@@ -49,7 +49,7 @@ const ctx = {
   CacheService: { getScriptCache: () => ({ get: () => null, put(k) { CACHE_PUTS.push(k); }, getAll: () => ({}), remove() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }) },
   Logger: { log: (x) => LOGS.push(String(x)) },
-  LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, tryLock() { return true; }, releaseLock() {} }) },
   Session: { getScriptTimeZone: () => 'UTC', getEffectiveUser: () => ({ getEmail: () => 'x@y' }) },
   Utilities: {
     formatDate: (d, tz, f) => { const i = d.toISOString(); return f === 'yyyy-MM-dd' ? i.slice(0, 10) : f === 'HH:mm' ? (ctx.FAKE_HM || i.slice(11, 16)) : i.slice(0, 16).replace('T', ' '); },
@@ -60,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -356,6 +356,37 @@ if (E.screens_) { // K-023 section 2: Screens move into the kit (Ragnar's D-048 
   SC.Schema.v.length = keepSchema; HH['Change log'].v.length = keepHLog; PV['Change log'].v.length = keepPLog;
   delete SC.Screens; delete SC.Lifecycles; delete HH.Gifts; delete HH['Gift ideas']; delete PV.Gifts;
 } else res.push(['SKIP', 'Screens (this engine does not have them yet)', '']);
+if (E.PKG_) { // K-023 the swap: a personal package (PK's Ragnar first) adds reads, actions and upkeep steps without editing Code.gs
+  const HH = books.HOUSEHOLD_ID_xxxxxxxxxxxx, PV = books.PRIVATE_ID_xxxxxxxxxxxxxx, SW = books.SYS.Switches;
+  ok('Package: none means nothing extra (unknown action is a bad request)', E.write_(pk, { action: 'yeats', text: 'x' }) === 'bad request' && !('yeats' in E.read_(pk)));
+  HH.Yeats = new Sheet('Yeats', [['Room', 'Note', 'Visibility'], ['Kitchen', 'tidy', 'Household'], ['Study', 'mine', 'Private']]);
+  PV.Book = new Sheet('Book', [['Chapter', 'Status'], ['1', 'Draft']]);
+  const calls = [];
+  ctx.PACKAGE = {
+    reads: { yeats: ['Household', 'Yeats', 0], book: ['Private', 'Book', 0], admin: ['Private', 'Book', 0] },
+    householdReads: ['yeats'],
+    actions: { yeats: (b, m) => { calls.push('yeats:' + m.label); return 'ok yeats'; }, book: (b, m) => 'ok book', todo: () => 'hijacked' },
+    householdActions: ['yeats'],
+    upkeep: [['package step', () => { calls.push('upkeep'); return 'ran'; }], ['broken step', () => { throw new Error('package step broke'); }]]
+  };
+  const rp = E.read_(pk), rs = E.read_(sj);
+  ok('Package: its reads reach a full-access key', (rp.yeats || []).length === 2 && (rp.book || []).length === 1, JSON.stringify(rp.yeats));
+  ok('Package: a household key gets only householdReads, shared rows only', (rs.yeats || []).length === 2 && !('book' in rs), JSON.stringify(rs.yeats));
+  ok('Package: a read the kit already has is not replaced', (rp.admin || []).some((r) => r.ID === 'H-water'));
+  ok('Package: its actions run, and show in can', E.write_(pk, { action: 'book' }) === 'ok book' && E.write_(sj, { action: 'yeats' }) === 'ok yeats' && rp.can.indexOf('book') !== -1 && rs.can.indexOf('yeats') !== -1 && rs.can.indexOf('book') === -1);
+  ok('Package: a household key cannot run a full-access action', E.write_(sj, { action: 'book' }) === 'bad request');
+  ok('Package: a kit action cannot be replaced', E.write_(pk, { action: 'todo', text: 'Call the vet' }) !== 'hijacked' && rp.can.filter((x) => x === 'todo').length === 0);
+  if (E.upkeep) {
+    const keepSW = SW.v.length;
+    SW.v.push(['Engine upkeep', 'On', '', '', '']);
+    books.SYS.Friction = new Sheet('Friction', [['Logged at', 'Kind', 'Surface', 'What happened', 'Feature', 'Minutes lost (est.)', 'Source', 'Backlog ID']]);
+    books.SYS.Runs = new Sheet('Runs', [['Run ID', 'Adapter', 'Trigger', 'Started', 'Ended', 'Rows written', 'Errors', 'Tool calls', 'Status', 'Sources read', 'Note']]);
+    const out = E.upkeep(), F = books.SYS.Friction.v;
+    ok('Package: its upkeep steps run after the kit\'s; a broken one is one Friction Bug, not a stopped tick', calls.indexOf('upkeep') !== -1 && /^ok/.test(out) && F.length === 2 && F[1][1] === 'Bug' && F[1][4] === 'broken step' && /package step broke/.test(F[1][3]), out + ' ' + JSON.stringify(F[1]));
+    SW.v.length = keepSW; delete books.SYS.Friction; delete books.SYS.Runs;
+  } else res.push(['SKIP', 'Package upkeep (this engine has no upkeep)', '']);
+  delete ctx.PACKAGE; delete HH.Yeats; delete PV.Book;
+} else res.push(['SKIP', 'Personal package hooks (this engine does not have them yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
 res.forEach((x) => console.log(x.join(' | ')));
 // Known open bugs, expected to fail until their Backlog row is decided. Anything else failing fails the canary.
