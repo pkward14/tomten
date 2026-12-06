@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '67'; // bump with version.txt on every release
+  const BUILD = '68'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -704,7 +704,7 @@
   function renderDev() {
     if (!has('dev')) return;
     // The dev board's Your next is tomten and Ragnar work only (Business, Life system); home chores stay on Home (PK, Dec 4 17:17)
-    window.TomtenDev.render($('dev-board'), { backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], live: data.live || [], switches: data.rulesSwitches || [], today: todayIso(), next: yourNext((data.admin || []).filter((r) => /^(business|life system)$/i.test(String(r.Category || '').trim()))), row: (x) => nextRow(x, false), need: needRow, checked: checkedAt() });
+    window.TomtenDev.render($('dev-board'), { backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], usage: data.usage || null, live: data.live || [], switches: data.rulesSwitches || [], today: todayIso(), next: yourNext((data.admin || []).filter((r) => /^(business|life system)$/i.test(String(r.Category || '').trim()))), row: (x) => nextRow(x, false), need: needRow, checked: checkedAt() });
   }
   function renderBook() {
     const rows = (data.book || []).filter((r) => r['#'] || r['As written'] || r.Item);

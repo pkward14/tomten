@@ -3,7 +3,7 @@
    so the two can never disagree. It reads rows and stores nothing: every number is worked out from Backlog
    (Status, Release ID, Target, Done on, Added on), Releases (Date, Result, Landed on) and Tasks (Status, Due, Who does it,
    Waiting on). Statuses come from System Lists > Backlog status; check C27 keeps the dates filled.
-   Usage: TomtenDev.render(element, { backlog, releases, tasks, health, lists, today: 'YYYY-MM-DD', launch: 'YYYY-MM-DD' }) */
+   Usage: TomtenDev.render(element, { backlog, releases, tasks, health, lists, usage, today: 'YYYY-MM-DD', launch: 'YYYY-MM-DD' }) */
 (function () {
   'use strict';
   const CSS = `
@@ -75,6 +75,12 @@
 .tdv-eff-line{width:100%;height:auto;display:block;margin-top:12px}
 .tdv-eff-t{font-size:10px;fill:var(--muted);font-variant-numeric:tabular-nums}
 .tdv-eff-bars{display:grid;gap:10px;margin-top:12px}
+.tdv-units-fold{margin-top:12px;font-size:13px}
+.tdv-units-fold>summary{cursor:pointer;color:var(--muted);min-height:32px;padding:6px 0}
+.tdv-units{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.tdv-units th,.tdv-units td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right}
+.tdv-units th[scope=row],.tdv-units thead th:first-child{text-align:left;font-weight:500}
+.tdv-units thead th{color:var(--muted);font-weight:600}
 .tdv-eff-bar{font-size:13px}
 .tdv-eff-bar .h{display:flex;justify-content:space-between;gap:8px}
 .tdv-eff-bar .h b{font-variant-numeric:tabular-nums}
@@ -346,7 +352,25 @@
           el('div', { class: 't' }, v == null ? 'Calibrating: fills tomorrow from today\'s Usage rows.'
             : [el('span', { class: diff >= 0 ? 'up' : 'down', text: (diff >= 0 ? '▲ ' + diff + ' above' : '▼ ' + (-diff) + ' below') }), ' target ' + target + ' · ' + nice(dateOf(last.Date))]),
           extra.cost ? el('p', { class: 'tdv-sub', style: 'margin-top:6px', text: extra.cost }) : null)),
-      extra.line, extra.key, extra.bars);
+      extra.line, extra.key, extra.bars, staffUnits(input.usage));
+  }
+
+  // B-081 part 4: Claude units by staff member, today and this week, with usage-limit hits in the last 7 days. The
+  // engine (v25) adds them up from the Usage tab's Units column and Lists > Staff name; PK's chats are one line.
+  // Folded under the card, so the dial stays the headline. Engine older than v25: no usage in the read, nothing drawn.
+  function staffUnits(u) {
+    if (!u) return null;
+    if (u.error) return el('p', { class: 'tdv-sub', style: 'margin-top:10px', text: 'Units by staff member: ' + u.error });
+    const rows = u.staff || [], fmt = (x) => (Math.round(Number(x) * 10) / 10).toLocaleString();
+    const hits = (u.limits || []).length;
+    const sum = 'Units by staff member: ' + fmt(u.today) + ' today, ' + fmt(u.week) + ' this week' + (hits ? ' · ' + hits + (hits === 1 ? ' limit hit' : ' limit hits') + ' in 7 days' : '');
+    const tbl = el('table', { class: 'tdv-units' },
+      el('thead', null, el('tr', null, el('th', { scope: 'col', text: 'Who' }), el('th', { scope: 'col', text: 'Today' }), el('th', { scope: 'col', text: 'This week' }), el('th', { scope: 'col', text: 'Limit hits (7 days)' }))),
+      el('tbody', null, ...rows.map((r) => el('tr', null, el('th', { scope: 'row', text: r.who }), el('td', { text: fmt(r.today) }), el('td', { text: fmt(r.week) }),
+        el('td', { class: r.limits ? 'tdv-warn' : '', text: r.limits ? String(r.limits) : '—' })))));
+    return el('details', { class: 'tdv-units-fold' }, el('summary', { text: sum }),
+      rows.length ? tbl : el('p', { class: 'tdv-sub', text: 'No Usage rows this week yet.' }),
+      el('p', { class: 'tdv-sub', style: 'margin-top:6px', text: 'Thousand tokens read, weighted by model (Opus-class 5, Sonnet 1, Haiku 1/3). Week from ' + nice(u.weekFrom) + '; as of ' + String(u.asOf || '').slice(11) + '.' + (hits ? ' Last limit hit ' + u.limits[hits - 1] + '.' : '') }));
   }
 
   // B-081 parts 2 and 3 (PK yes, Dec 5): the score day by day against its target and the efficiency throttle lines
