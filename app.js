@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '86'; // bump with version.txt on every release
+  const BUILD = '87'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1256,6 +1256,12 @@
   }
   const start = (location.hash || '').slice(1);
   if (conn().url) { go(SCREENS.includes(start) ? start : 'today', false); if (data) render(); load(); } else showSetup();
+  // B-095 part 6 / K-103: an icon shortcut or a phone Shortcut opens the app ready to take words (?do=tell types, ?do=talk listens)
+  const doWhat = new URLSearchParams(location.search).get('do');
+  if (doWhat && conn().url) {
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
+    setTimeout(() => { const mic = $('add-mic'), box = $('add-text'); if (doWhat === 'talk' && mic && !mic.hidden) mic.click(); else if (box) box.focus(); }, 250);
+  }
   setInterval(() => { if (document.visibilityState === 'visible' && conn().url) load(); }, POLL_MS);
   setInterval(freshLine, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conn().url && Date.now() - last > 20000) load(); });

@@ -25,5 +25,33 @@
       "purpose": "maskable"
     }
   ],
-  "id": "./"
+  "id": "./",
+  "shortcuts": [
+    {
+      "name": "Tell tomten",
+      "short_name": "Tell",
+      "description": "Open tomten ready to type something to remember or do",
+      "url": "./?do=tell#today",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Talk to tomten",
+      "short_name": "Talk",
+      "description": "Open tomten listening, where the device can turn speech into words",
+      "url": "./?do=talk#today",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
 }

@@ -71,6 +71,17 @@ const srv = http.createServer((q, r) => {
     if (false) { await p.evaluate(() => { document.querySelectorAll('section.screen').forEach((x) => { x.hidden = x.id !== 'business'; }); document.querySelectorAll('details.rules').forEach((d) => { d.open = true; }); var c=document.getElementById('biz-kpis'); if(c) c.scrollIntoView(); }); await p.waitForTimeout(200); await p.evaluate(() => { document.querySelectorAll('section.screen').forEach((x) => { x.hidden = x.id !== 'system'; }); document.querySelectorAll('details.rules').forEach((d) => { d.open = true; }); document.getElementById('sys-rules-card').scrollIntoView(); }); await p.waitForTimeout(200); await p.screenshot({ path: path.join(__dirname, 'rules.png') }); }
     await ctx.close();
   }
+  { // B-095 part 6 / K-103: ?do=tell opens the app with the capture box focused, and the address is tidied
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.route('https://backend.example/**', (rt) => rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }));
+    await ctx.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p = await ctx.newPage();
+    await p.goto('http://localhost:8765/?do=tell#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p.waitForTimeout(1500);
+    const got = await p.evaluate(() => ({ id: document.activeElement && document.activeElement.id, search: location.search }));
+    if (got.id !== 'add-text' || /do=/.test(got.search)) out['do-tell'] = { impact: 'test', help: '?do=tell should focus #add-text and drop ?do from the address; got ' + JSON.stringify(got), where: { today: 1 } };
+    await ctx.close();
+  }
   await b.close(); srv.close();
   console.log(JSON.stringify(out, null, 1));
   const n = Object.keys(out).length;
