@@ -55,6 +55,7 @@ const speeds = []; // B-092: what the app said about its own speed
   ok('a done tap leaves the list at once, before the engine answers (2 s)', await count('Done: Book the plumber') === 0, String(await count('Done: Book the plumber')));
   await p.waitForTimeout(2600);
   ok('after the engine says ok it stays done', await count('Done: Book the plumber') === 0);
+  ok('B-092: a tap the engine accepted reports its time to the engine\'s yes, once', speeds.filter((x) => x.kind === 'tap').length === 1 && speeds.find((x) => x.kind === 'tap').ms >= 1900, JSON.stringify(speeds));
   await p.click('button.tick[aria-label="Done: Return the drill"] >> visible=true');
   await p.waitForTimeout(250);
   ok('a second tap also answers at once', await count('Done: Return the drill') === 0);

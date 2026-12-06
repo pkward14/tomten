@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '79'; // bump with version.txt on every release
+  const BUILD = '80'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -167,7 +167,17 @@
       .catch((e) => { pendingDone.delete(r.ID); r.Status = was; repaint(); if (before) before();
         alertBanner('That didn’t save, so “' + clip(String(r.Item || r.ID), 60) + '” is back on your list: ' + String(e.message || e).replace(/^refused:\s*/, '')); });
   }
+  // B-092 step 2: a tap's time to the engine's yes ('tap' on System > Speed), for each tap that changes something
+  const TIMED_TAPS = ['done', 'pantry', 'todo', 'rhythm', 'block', 'weighin', 'pick'];
   async function post(body) {
+    if (TIMED_TAPS.includes(body.action) && data && (data.can || []).includes('speed')) {
+      const t0 = performance.now(), res = await postNow(body);
+      postNow({ action: 'speed', kind: 'tap', ms: Math.round(performance.now() - t0) }).catch(() => {});
+      return res;
+    }
+    return postNow(body);
+  }
+  async function postNow(body) {
     const { url, key } = conn();
     if (HOSTED) { const t = String(await rpc('lifeWrite', key, JSON.stringify(body))); if (!/^ok/.test(t)) throw new Error(t); return t; }
     const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
