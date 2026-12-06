@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '89'; // bump with version.txt on every release
+  const BUILD = '90'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1235,16 +1235,20 @@
   // after a pause (or tap again). Nothing is sent by itself: the words wait in the box for Enter, so a mishearing is
   // fixed first. A device without speech recognition never shows the button.
   (() => { const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('add-mic'); if (!SR || !b) return;
-    b.hidden = false; let rec = null;
-    const done = () => { rec = null; b.setAttribute('aria-pressed', 'false'); b.textContent = 'Talk'; $('add-text').focus(); };
+    b.hidden = false; let rec = null, ceiling = null;
+    // B-095 fix (PK's iPhone, Dec 6 15:42): iOS WebKit in a Home Screen app often never fires onend after stop(), which
+    // froze the button on 'Listening…'. So the stop tap resets the button at once, aborts a recognizer still alive
+    // 800 ms later, listening ends by itself after 15 s, and events from a recognizer that is no longer current are ignored.
+    const done = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = 'Talk'; $('add-text').focus(); };
+    const end = (r) => { if (!r) return; if (rec === r) done(); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
     b.addEventListener('click', () => {
-      if (rec) { try { rec.stop(); } catch (_) { done(); } return; }
-      const inp = $('add-text'), base = inp.value.trim(); rec = new SR();
-      rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = false;
-      rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; inp.value = (base ? base + ' ' : '') + t.trim(); };
-      rec.onerror = (e) => { if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); };
-      rec.onend = done;
-      try { rec.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; } catch (_) { done(); }
+      if (rec) { end(rec); return; }
+      const inp = $('add-text'), base = inp.value.trim(), r = new SR(); rec = r;
+      r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
+      r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; inp.value = (base ? base + ' ' : '') + t.trim(); };
+      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); done(); };
+      r.onend = () => { if (rec === r) done(); };
+      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { done(); }
     });
   })();
   $('setup-form').addEventListener('submit', (ev) => {

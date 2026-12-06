@@ -162,6 +162,24 @@ const speeds = []; // B-092: what the app said about its own speed
     ok('B-095: Talk shows where the device can hear, puts the words in the box and sends nothing by itself', shown && val === 'buy stamps' && lab === 'Talk' && sent.indexOf('todo') === -1, [shown, val, lab, sent].join(' | '));
     await c4.close();
   }
+  { // B-095 fix: a recognizer whose stop() never fires onend (iOS Home Screen app) must not freeze the button
+    const c6 = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await c6.addInitScript(() => { window.__aborts = 0; window.webkitSpeechRecognition = function () { const r = this;
+      r.start = () => setTimeout(() => r.onresult({ results: [[{ transcript: 'buy stamps' }]] }), 50); r.stop = () => {}; r.abort = () => { window.__aborts++; }; }; window.SpeechRecognition = window.webkitSpeechRecognition; });
+    await c6.route('https://backend.example/**', (rt) => rt.request().method() === 'POST' ? rt.fulfill({ body: 'ok' }) : rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }));
+    await c6.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p6 = await c6.newPage();
+    await p6.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p6.waitForTimeout(1200); await p6.evaluate(() => { const t = document.querySelector('#tabs button[data-go="today"]'); if (t) t.click(); }); await p6.waitForTimeout(200);
+    await p6.click('#add-mic'); await p6.waitForTimeout(200);
+    const l1 = await p6.$eval('#add-mic', (x) => x.textContent);
+    await p6.click('#add-mic'); await p6.waitForTimeout(100);
+    const l2 = await p6.$eval('#add-mic', (x) => x.textContent), v2 = await p6.$eval('#add-text', (x) => x.value);
+    await p6.waitForTimeout(900); const ab = await p6.evaluate(() => window.__aborts);
+    await p6.click('#add-mic'); await p6.waitForTimeout(150); const l3 = await p6.$eval('#add-mic', (x) => x.textContent);
+    ok('B-095 fix: with a recognizer that never ends, the stop tap resets Talk at once, keeps the words, aborts it, and a third tap listens again', /Listening/.test(l1) && l2 === 'Talk' && v2 === 'buy stamps' && ab >= 1 && /Listening/.test(l3), [l1, l2, v2, ab, l3].join(' | '));
+    await c6.close();
+  }
   { // B-092: a reload onto a new build (?v=) is not an open, so it sends no 'open' row; reads still count
     const c5 = await b.newContext({ viewport: { width: 390, height: 844 } }), sp = [];
     await c5.route('https://backend.example/**', async (rt) => { const q = rt.request(); if (q.method() === 'POST') { const x = JSON.parse(q.postData() || '{}'); if (x.action === 'speed') sp.push(x.kind); return rt.fulfill({ body: 'ok' }); } rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }); });
