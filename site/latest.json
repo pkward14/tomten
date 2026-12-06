@@ -1,9 +1,9 @@
 {
- "version": "1.4.11",
+ "version": "1.4.12",
  "date": "2026-12-06",
- "app_build": 79,
+ "app_build": 88,
  "changelog": "https://pkward14.github.io/tomten/site/changelog.html",
- "summary": "Talk to tomten, plan taps that answer at once, a timer budget line on System, and a new signing key kept inside Google (k3 retired).",
- "update_url": "https://drive.google.com/uc?export=download&id=17GIo8FFlmosOZVX4jfWR97ytZAwGZx2J",
- "update_sha256": "e8850698f6754b4a5803bbc356a41b7aacb6b8706c55d8ea1d93055116e981d4"
+ "summary": "Tonight's dinner on Today, links that open tomten ready to type or talk, and tell-only keys for a microphone or button.",
+ "update_url": "https://drive.google.com/uc?export=download&id=1lk3ibmkZrJQU4Mz8JyaVw2ID8ExwuWq9",
+ "update_sha256": "8532998de14b1ae0d8368577d31f1966201459ba7383f4bfca42726ec0a1415f"
 }
