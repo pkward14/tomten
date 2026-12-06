@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '77'; // bump with version.txt on every release
+  const BUILD = '78'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -89,6 +89,7 @@
     if (inflight) return inflight;
     // B-093: on open the stored copy is already on screen; say how old it is while the fresh read is on its way
     $('fresh').textContent = data && !last ? 'Updating… showing ' + (data.today && data.today !== iso(new Date()) ? nice(data.today) + ', ' : '') + stamp(data.at) : 'Updating…';
+    const tRead = performance.now();
     inflight = (HOSTED ? rpc('lifeRead', key)
       : fetch(url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key) + '&api=1', { cache: 'no-store' }).then((r) => r.json()))
       .then((j) => {
@@ -106,6 +107,7 @@
         loadFeeds();
         $('banner').hidden = !installHint;
         render();
+        tellSpeed(Math.round(performance.now() - tRead));
       })
       .catch((err) => {
         $('banner').hidden = false;
@@ -226,8 +228,18 @@
     if (name === 'business') return 'bizOwners' in data || !!((data.bizWeekly || []).length || (data.bizSales || []).length || (data.bizInvoices || []).length);
     return true;
   };
+  // B-092: speed has a number. 'open' = ms from opening the app to data on screen (and how old that copy was, in
+  // seconds); 'read' = ms for a fresh read to arrive, at most once per 10 minutes. Sent in the background only to an
+  // engine that keeps them (its read lists 'speed' in can); never in the way of a tap.
+  const speedT = { open: null, sentOpen: false, lastRead: 0 };
+  function tellSpeed(readMs) {
+    if (!data || !(data.can || []).includes('speed')) return;
+    if (speedT.open && !speedT.sentOpen) { speedT.sentOpen = true; post(Object.assign({ action: 'speed', kind: 'open' }, speedT.open)).catch(() => {}); }
+    if (readMs != null && Date.now() - speedT.lastRead > 600000) { speedT.lastRead = Date.now(); post({ action: 'speed', kind: 'read', ms: readMs }).catch(() => {}); }
+  }
   function render() {
     if (!data) return;
+    if (!speedT.open) { const at = new Date(data.at).getTime(); speedT.open = { ms: Math.round(performance.now()), age: isNaN(at) ? null : Math.max(0, Math.round((Date.now() - at) / 1000)) }; }
     const hh = householdOnly();
     document.querySelectorAll('#tabs button').forEach((b) => { b.hidden = (hh && !['home', 'money'].includes(b.dataset.go)) || !has(b.dataset.go); });
     // Projects holds Book, Business and tomten dev; the switch shows when two or more are there

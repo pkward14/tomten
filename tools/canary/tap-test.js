@@ -9,7 +9,7 @@ const todo = (Item, ID) => ({ Item, Category: 'To-do', For: 'Alex', Due: today, 
 const sample = { at: today + 'T10:00:00', today, me: { who: 'Alex', code: 'AB', scope: 'all', label: 'Alex phone' },
   admin: [todo('Book the plumber', 'H-plumber'), todo('Return the drill', 'H-drill')], projects: [], meals: [], pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'Low' }], balances: [], schedule: [],
   subscriptions: [], monthly: [], transactions: [], week: [], todayPlan: [], food: [], sessions: [], sources: [], runs: [], health: [], friction: [],
-  releases: [], backlog: [], lists: [], members: [], can: ['pantry', 'undo', 'rhythm', 'view'], rhythms: [{ ID: 'R-bins', Item: 'Bins out', Every: 'Week', 'Next due': today, 'Last done': '' }, { ID: 'R-filter', Item: 'Change the water filter', Every: 'Month', 'Next due': today, 'Last done': '' }] };
+  releases: [], backlog: [], lists: [], members: [], can: ['pantry', 'undo', 'rhythm', 'view', 'speed'], rhythms: [{ ID: 'R-bins', Item: 'Bins out', Every: 'Week', 'Next due': today, 'Last done': '' }, { ID: 'R-filter', Item: 'Change the water filter', Every: 'Month', 'Next due': today, 'Last done': '' }] };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const srv = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]); const f = path.join(ROOT, u === '/' ? 'index.html' : u);
@@ -19,6 +19,7 @@ const srv = http.createServer((q, r) => {
 let pass = 0, fail = 0;
 const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((cond ? 'PASS | ' : 'FAIL | ') + name + (cond ? '' : ' | ' + (info || ''))); };
 const views = []; // B-087 1b: what the app said it showed
+const speeds = []; // B-092: what the app said about its own speed
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
@@ -27,6 +28,7 @@ const views = []; // B-087 1b: what the app said it showed
     if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) });
     const body = JSON.parse(q.postData() || '{}');
     if (body.action === 'view') views.push(body);
+    if (body.action === 'speed') speeds.push(body);
     if (['done', 'pantry', 'todo', 'rhythm'].indexOf(body.action) === -1) return rt.fulfill({ body: 'ok' });
     await new Promise((res) => setTimeout(res, 2000));
     if (body.action === 'rhythm') { if (body.id === 'R-filter') return rt.fulfill({ body: 'refused: Rhythms is held by Chat: house (until 11:00)' }); const x = sample.rhythms.find((r) => r.ID === body.id); x['Next due'] = '2099-01-01'; return rt.fulfill({ body: 'ok 2099-01-01' }); }
@@ -40,6 +42,7 @@ const views = []; // B-087 1b: what the app said it showed
   const p = await ctx.newPage();
   await p.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
   await p.waitForTimeout(1500);
+  ok('B-092: on open the app reports once how long data took to show and the read took, as whole milliseconds', speeds.filter((x) => x.kind === 'open').length === 1 && speeds.filter((x) => x.kind === 'read').length === 1 && speeds.every((x) => Number.isInteger(x.ms) && x.ms > 0 && x.ms < 60000), JSON.stringify(speeds));
   ok('B-087 1b: on open the app tells the engine its first view once', views.length === 1 && views[0].view === 'today' && views[0].first === true, JSON.stringify(views));
   await p.click('#tabs button[data-go="home"]'); await p.waitForTimeout(300); await p.click('#tabs button[data-go="today"]'); await p.waitForTimeout(300); await p.click('#tabs button[data-go="home"]'); await p.waitForTimeout(300);
   ok('B-087 1b: a tab change is told once per view per 10 minutes, not as the first view', views.length === 2 && views[1].view === 'home' && views[1].first === false, JSON.stringify(views));

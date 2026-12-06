@@ -60,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, speedDaily_: typeof speedDaily_ === "function" ? speedDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -417,6 +417,20 @@ if (E.PKG_) { // K-023 the swap: a personal package (PK's Ragnar first) adds rea
 } else res.push(['SKIP', 'Personal package hooks (this engine does not have them yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
 res.forEach((x) => console.log(x.join(' | ')));
+if (E.speedDaily_) { // B-092: speed has a number
+  ok('B-092: no Speed tab, the app is not told and a report keeps nothing', (E.read_(pk).can || []).indexOf('speed') === -1 && E.write_(pk, { action: 'speed', kind: 'open', ms: 900 }) === 'ok');
+  books.SYS.Speed = new Sheet('Speed', [['Logged at', 'Device', 'Kind', 'Ms', 'Copy age (s)']]);
+  if (!books.SYS.Health) books.SYS.Health = new Sheet('Health', [['Date', 'Indicator', 'Value', 'Target', 'Signal', 'Note']]);
+  ok('B-092: with a Speed tab the owner\'s app is told, a household key never', (E.read_(pk).can || []).indexOf('speed') !== -1 && (E.read_(sj).can || []).indexOf('speed') === -1);
+  const r1 = E.write_(pk, { action: 'speed', kind: 'open', ms: 812.4, age: 95 }), r2 = E.write_(pk, { action: 'speed', kind: 'warp', ms: 5 }), r3 = E.write_(sj, { action: 'speed', kind: 'open', ms: 5 }), Sv = books.SYS.Speed.v;
+  ok('B-092: an owner report is one Speed row (device, kind, whole ms, copy age); a bad kind or a household key adds nothing', r1 === 'ok' && r2 === 'bad request' && r3 !== 'ok' && Sv.length === 2 && Sv[1][1] === 'PK phone' && Sv[1][2] === 'open' && Number(Sv[1][3]) === 812 && Number(Sv[1][4]) === 95, JSON.stringify([r1, r2, r3, Sv]));
+  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  [100, 200, 300, 400, 1000].forEach((ms) => Sv.push([y + ' 09:00:00', 'PK phone', 'open', String(ms), '30']));
+  Sv.push([y + ' 09:05:00', 'PK phone', 'read', '2500', '']);
+  const hb = books.SYS.Health.v.length, d1 = E.speedDaily_(), Hn = books.SYS.Health.v.slice(hb);
+  const get = (ind) => (Hn.find((x) => x[1] === ind) || [])[2];
+  ok('B-092: once a day, yesterday\'s median and 90th percentile per kind go to Health (today\'s rows wait)', /^ok /.test(d1) && Hn.length === 4 && Number(get('Speed: open (ms)')) === 300 && Number(get('Speed: open p90 (ms)')) === 760 && Number(get('Speed: read (ms)')) === 2500 && Hn.every((x) => x[0] === y), d1 + ' ' + JSON.stringify(Hn));
+}
 // Known open bugs, expected to fail until their Backlog row is decided. Anything else failing fails the canary.
 const EXPECTED = [];
 const bad = res.filter((x) => x[0] === 'FAIL' && !EXPECTED.some((re) => re.test(x[1])));
