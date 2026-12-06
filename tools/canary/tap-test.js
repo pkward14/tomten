@@ -162,6 +162,16 @@ const speeds = []; // B-092: what the app said about its own speed
     ok('B-095: Talk shows where the device can hear, puts the words in the box and sends nothing by itself', shown && val === 'buy stamps' && lab === 'Talk' && sent.indexOf('todo') === -1, [shown, val, lab, sent].join(' | '));
     await c4.close();
   }
+  { // B-092: a reload onto a new build (?v=) is not an open, so it sends no 'open' row; reads still count
+    const c5 = await b.newContext({ viewport: { width: 390, height: 844 } }), sp = [];
+    await c5.route('https://backend.example/**', async (rt) => { const q = rt.request(); if (q.method() === 'POST') { const x = JSON.parse(q.postData() || '{}'); if (x.action === 'speed') sp.push(x.kind); return rt.fulfill({ body: 'ok' }); } rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }); });
+    await c5.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p5 = await c5.newPage();
+    await p5.goto('http://localhost:8766/?v=99#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p5.waitForTimeout(1500);
+    ok('B-092: a reload onto a new build sends no open row, only the read', sp.indexOf('open') === -1 && sp.indexOf('read') !== -1, sp.join(','));
+    await c5.close();
+  }
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

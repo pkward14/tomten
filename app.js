@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '81'; // bump with version.txt on every release
+  const BUILD = '82'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -244,6 +244,7 @@
   const speedT = { open: null, sentOpen: false, lastRead: 0 };
   function tellSpeed(readMs) {
     if (!data || !(data.can || []).includes('speed')) return;
+    if (speedT.open && !speedT.sentOpen && /[?&]v=/.test(location.search) && !HOSTED) speedT.sentOpen = true; // a reload onto a new build is not an open
     if (speedT.open && !speedT.sentOpen) { speedT.sentOpen = true; post(Object.assign({ action: 'speed', kind: 'open' }, speedT.open)).catch(() => {}); }
     if (readMs != null && Date.now() - speedT.lastRead > 600000) { speedT.lastRead = Date.now(); post({ action: 'speed', kind: 'read', ms: readMs }).catch(() => {}); }
   }
