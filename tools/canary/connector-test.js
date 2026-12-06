@@ -259,6 +259,37 @@ if (E.upkeep) {
   ok('installUpkeep makes exactly one hourly trigger, however often it runs', ctx.ScriptApp.TRIGGERS.join() === 'upkeep');
 }
 
+// The Inbox (K-023 d2): changes queued as rows on System > Inbox, applied by the hourly upkeep, when the engine has it.
+if (E.upkeep && /function inboxHere_\(/.test(src)) {
+  books.SYS.Switches.v[3][1] = 'On';
+  const IH = ['Queued at', 'Who', 'Action', 'Workbook', 'Tab', 'Row ID', 'Set', 'Body', 'Add', 'Status', 'Result', 'Applied at'];
+  books.SYS.Inbox = new Sheet('Inbox', [IH,
+    ['2026-12-05 10:00', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Out"}', '', '', '', '', ''],
+    ['2026-12-05 10:01', 'Claude', 'append', 'System', 'Releases', '', '{"What changed":"Queued release"}', '', '', '', '', ''],
+    ['2026-12-05 10:02', 'Claude', 'read', 'Household', 'Pantry', 'P-milk,P-eggs', '["Item","Status"]', '', '', '', '', ''],
+    ['2026-12-05 10:03', 'Claude', 'todo', '', '', '', '', '{"text":"Buy stamps","now":true}', '', '', '', ''],
+    ['2026-12-05 10:04', 'Claude', 'write', 'System', 'Keys', 'x', '{"Who":"me"}', '', 'yes', '', '', ''],
+    ['2026-12-05 10:05', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', 'not json', '', '', '', '', ''],
+    ['2026-12-05 10:06', 'Claude', 'delete', 'Household', 'Pantry', 'P-milk', '', '', '', '', '', ''],
+    ['2026-12-05 10:07', 'Claude', 'write', 'Household', 'Pantry', 'P-eggs', '{"Status":"Low"}', '', '', 'Done', 'ok earlier', '2026-12-05 10:08']]);
+  if (!books.SYS.Releases) { books.SYS.Releases = new Sheet('Rel', [['Release ID', 'Date', 'What changed', 'Result', 'Landed on'], ['R-001', '2026-12-01', 'Old', '', '']]); books.SYS.Schema.v.push(['t8', 'System', '', 'Releases', 'Log', 'Release ID | Date | What changed | Result | Landed on', '']); }
+  const eggsBefore = H.Pantry.v.find((x) => x[2] === 'P-eggs')[1], runsBefore = books.SYS.Runs.v.length;
+  const out = E.upkeep();
+  const ib = books.SYS.Inbox.v, st = (i) => ib[i][9], res = (i) => String(ib[i][10]);
+  ok('Inbox write: applied by ID, Done, with Applied at', st(1) === 'Done' && H.Pantry.v[1][1] === 'Out' && ib[1][11] !== '' && lastLog(H).Run !== '', JSON.stringify([out, ib[1]]));
+  ok('Inbox write: Change log says Run Inbox with Before and After', H['Change log'].v.some((r) => r[1] === 'Inbox' && r[9] === 'P-milk' && r[8] === '{"Status":"Out"}' && r[7] !== ''));
+  ok('Inbox append: the engine hands out the ID and the Result names it', st(2) === 'Done' && /"id":"R-\d+"/.test(res(2)), res(2));
+  ok('Inbox read: Result holds just those rows and columns', st(3) === 'Done' && /"rows":\[\{"Item":[^}]*"Status":"Out"\},\{"Item":"Eggs"/.test(res(3)) && !/Last 4|Days left/.test(res(3)), res(3));
+  ok('Inbox todo: lands on the list', st(4) === 'Done' && H.Admin.v.some((r) => r[0] === 'Buy stamps'), res(4));
+  ok('Inbox: Keys can never be written', st(5) === 'Refused' && books.SYS.Keys.v.length === 4, res(5));
+  ok('Inbox: bad JSON and unknown actions are refused and say why', st(6) === 'Refused' && /not JSON/.test(res(6)) && st(7) === 'Refused' && /unknown action/.test(res(7)));
+  ok('Inbox: a row already applied is left alone', ib[8][10] === 'ok earlier' && H.Pantry.v.find((x) => x[2] === 'P-eggs')[1] === eggsBefore);
+  ok('Inbox: upkeep counts its changes (reads not counted) and logs one Runs row', /^ok 3$/.test(String(out)) && books.SYS.Runs.v.length === runsBefore + 1 && /inbox 4 done, 3 refused/.test(books.SYS.Runs.v[books.SYS.Runs.v.length - 1][10]), String(out) + ' ' + JSON.stringify(books.SYS.Runs.v[books.SYS.Runs.v.length - 1]));
+  ok('Inbox: a second upkeep applies nothing twice', E.upkeep() === 'ok 0' && ib.filter((r) => r[9] === 'Done').length === 5);
+  ok('Inbox: the connector can never read or write the Inbox itself', (books.SYS.Schema.v.push(['t11', 'System', '', 'Inbox', 'Log', IH.join(' | '), '']), books.SYS.Switches.v[1][1] = 'On', call(CONN, { tool: 'read', workbook: 'System', tab: 'Inbox' }).error === 'not on the map'));
+  ok('Inbox: lock released', ctx.__locks === 0);
+}
+
 const fails = res.filter((x) => x[0] === 'FAIL');
 res.forEach((x) => console.log(x.join(' | ')));
 console.log((fails.length ? 'CANARY FAIL: ' : 'CANARY OK: ') + (res.length - fails.length) + ' passed, ' + fails.length + ' failed' + (BOUND ? ' (bound mode)' : ''));
