@@ -12,6 +12,7 @@ const sample = {
     { Item: 'Renew passport', Category: 'Documents', For: 'Alex', Due: '', Status: 'To do', ID: 'AB-passport', Visibility: 'Private', 'Who does it': 'Claude starts' }],
   projects: [{ Project: 'Kitchen', Area: 'Home', Status: 'Active', 'Next step': 'Get quotes', Updated: today, ID: 'P-kitchen', Visibility: 'Household' }],
   meals: [{ Date: today, Day: 'Fri', Breakfast: 'Oats', Lunch: 'Soup', Notes: '', Dinner: 'Meatballs (RC-007) + rice (RC-047)' }],
+  pkQueue: [{ line: 'A-test-save: Save three skill cards (45 seconds)', frees: 'frees 2 build days (B-104)' }],
   nekoMeals: [{ Date: today, Day: 'Fri', Breakfast: 'Yogurt', Lunch: 'Pasta', 'PM snack': 'Pear', Dinner: 'Our dinner (Meatballs)' }],
   pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'In stock' }],
   balances: [{ Account: 'Checking', Owner: 'Joint', Kind: 'Bank', Balance: '$4,200', 'As of': today }],
@@ -69,6 +70,17 @@ const srv = http.createServer((q, r) => {
       for (const v of res) { const k = v.id; out[k] = out[k] || { impact: v.impact, help: v.help, where: {} }; out[k].where[scheme + '/' + part + ':' + s] = v.n; out[k].eg = (out[k].eg || []).concat(v.eg.map((e) => scheme + ':' + s + ' ' + e)).slice(0, 8); }
     }
     if (false) { await p.evaluate(() => { document.querySelectorAll('section.screen').forEach((x) => { x.hidden = x.id !== 'business'; }); document.querySelectorAll('details.rules').forEach((d) => { d.open = true; }); var c=document.getElementById('biz-kpis'); if(c) c.scrollIntoView(); }); await p.waitForTimeout(200); await p.evaluate(() => { document.querySelectorAll('section.screen').forEach((x) => { x.hidden = x.id !== 'system'; }); document.querySelectorAll('details.rules').forEach((d) => { d.open = true; }); document.getElementById('sys-rules-card').scrollIntoView(); }); await p.waitForTimeout(200); await p.screenshot({ path: path.join(__dirname, 'rules.png') }); }
+    await ctx.close();
+  }
+  { // B-080: System's headline leads with the PK queue's first line, without its ID
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx.route('https://backend.example/**', (rt) => rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }));
+    await ctx.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p = await ctx.newPage();
+    await p.goto('http://localhost:8765/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p.waitForTimeout(1500);
+    const st = await p.$eval('#sys-status', (e) => e.textContent).catch(() => '');
+    if (!/First: Save three skill cards \(45 seconds\) \(frees 2 build days/.test(st) || /A-test-save/.test(st)) out['b080-queue'] = { impact: 'test', help: 'System headline should lead with the PK queue line; got ' + JSON.stringify(st), where: { system: 1 } };
     await ctx.close();
   }
   { // B-095 part 6 / K-103: ?do=tell opens the app with the capture box focused, and the address is tidied

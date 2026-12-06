@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '87'; // bump with version.txt on every release
+  const BUILD = '88'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1091,6 +1091,9 @@
       ...stale.map((r) => ({ name: r.Source, means: 'Last read ' + (r['Hours since success'] ? age(num(r['Hours since success'])) + ' ago' : 'too long ago') + '. Read again on the next run.' })),
       ...unknown.map((r) => ({ name: r.Source, means: 'Not read yet.' }))];
     $('sys-status').textContent = needs.length ? needs.length + (needs.length === 1 ? ' thing needs you.' : ' things need you.') : 'Nothing needs you.';
+    // B-080, D-072: lead with the first line of the PK queue (the engine writes it hourly from to-do rows open now), never from notes
+    const q0 = (data.pkQueue || [])[0], q0t = q0 && String(q0.line || '').replace(/^[A-Za-z]+-[\w-]+:\s*/, '').replace(/\s*\(time not given[^)]*\)/, '').trim();
+    if (q0t) $('sys-status').textContent += ' First: ' + q0t + (q0.frees ? ' (' + q0.frees + ')' : '');
     $('sys-proof').textContent = [!src.length && !routines.length ? 'Nothing checked yet' : probs.length ? who + ' is on ' + probs.length : '',
       routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length + ' routines ran' : '', oldest != null ? 'oldest data ' + age(oldest) : '', data.at ? 'checked ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
     // K-106 part 4: one budget line, the tightest allowance first. Timer time is Google's daily allowance for the
