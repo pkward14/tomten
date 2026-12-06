@@ -70,7 +70,7 @@ const ss = (id) => ({ getId: () => id, getSpreadsheetTimeZone: () => 'UTC', getS
 const ctx = {
   console, Date, JSON, Math, Set, Object, String, Number, Array, RegExp, BigInt, Error,
   SpreadsheetApp: { openById: ss, getActiveSpreadsheet: () => (BOUND ? ss('SYS') : null) },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (!BOUND && k === 'SYSTEM_SHEET_ID' ? 'SYS' : k === 'HOUSEHOLD_SHEET_ID' ? null : null) }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (!BOUND && k === 'SYSTEM_SHEET_ID' ? 'SYS' : k === 'KIT_TICK_LAST' ? (ctx.__props[k] ?? null) : null), setProperty(k, v) { if (k === 'KIT_TICK_LAST') ctx.__props[k] = String(v); else throw new Error('no setProperty in this test'); } }) },
   CacheService: { getScriptCache: () => ({ get: () => null, put() {}, getAll: () => ({}), remove() {}, removeAll() {}, putAll() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }), TRIGGERS: [],
     getProjectTriggers() { return this.TRIGGERS.map((h) => ({ getHandlerFunction: () => h })); },
@@ -85,11 +85,11 @@ const ctx = {
     getUuid: () => crypto.randomUUID(), DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 }, base64Decode: (s) => [...Buffer.from(s, 'base64')]
   },
   ContentService: { createTextOutput: (s) => ({ setMimeType: () => s }), MimeType: {} },
-  HtmlService: {}, __locks: 0
+  HtmlService: {}, __locks: 0, __props: {}
 };
 // The Schema in the test lists the two workbooks by ID, like an owner's after setup.
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { member_, lifeRead, doPost, doGet, write_, upkeep: typeof upkeep === "function" ? upkeep : null, installUpkeep: typeof installUpkeep === "function" ? installUpkeep : null, inbox: typeof inbox === "function" ? inbox : null, installInbox: typeof installInbox === "function" ? installInbox : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { member_, lifeRead, doPost, doGet, write_, upkeep: typeof upkeep === "function" ? upkeep : null, installUpkeep: typeof installUpkeep === "function" ? installUpkeep : null, inbox: typeof inbox === "function" ? inbox : null, installInbox: typeof installInbox === "function" ? installInbox : null, timings: typeof timings === "function" ? timings : null, tickDone_: typeof tickDone_ === "function" ? tickDone_ : null, bug_: typeof bug_ === "function" ? bug_ : null };', ctx);
 const E = ctx.__;
 const call = (k, body) => JSON.parse(E.doPost({ parameter: { api: 'connector', k: k }, postData: { contents: JSON.stringify(body) } }));
 const res = [];
@@ -293,6 +293,15 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
   ok('Inbox: a second upkeep applies nothing twice', E.upkeep() === 'ok 0' && ib.filter((r) => r[9] === 'Done').length === 5);
   ok('Inbox: the connector can never read or write the Inbox itself', (books.SYS.Schema.v.push(['t11', 'System', '', 'Inbox', 'Log', IH.join(' | '), '']), books.SYS.Switches.v[1][1] = 'On', call(CONN, { tool: 'read', workbook: 'System', tab: 'Inbox' }).error === 'not on the map'));
   ok('Inbox: lock released', ctx.__locks === 0);
+  if (E.timings) { // K-023 row 2: tick timings (Ragnar's rgTimed_, B-070)
+    const runNote = String(books.SYS.Runs.v[books.SYS.Runs.v.length - 1][10]);
+    ok('Timings: the upkeep\'s Runs Note says how long it took, step by step', /upkeep took \d+(\.\d)? s \(inbox \d+(\.\d)? s/.test(runNote), runNote);
+    ok('Timings: timings() reads back the last tick', /^\d{4}-\d\d-\d\d \d\d:\d\d upkeep took /.test(E.timings()), E.timings());
+    const hadF = books.SYS.Friction; books.SYS.Friction = new Sheet('Friction', [['Logged at', 'Kind', 'Surface', 'What happened', 'Feature', 'Minutes lost (est.)', 'Source', 'Backlog ID']]);
+    const fast = E.tickDone_('inbox', Date.now() - 500), slow = E.tickDone_('upkeep', Date.now() - 130000), Fv = books.SYS.Friction.v;
+    ok('Timings: a tick over 2 minutes logs one Friction Bug row, a quick one none', Fv.length === 2 && Fv[1][1] === 'Bug' && Fv[1][4] === 'upkeep slow' && /upkeep took 13\d(\.\d)? s/.test(Fv[1][3]) && /^inbox took 0\.5 s$/.test(fast), JSON.stringify([fast, slow, Fv.slice(1)]));
+    if (hadF) books.SYS.Friction = hadF; else delete books.SYS.Friction;
+  } else console.log('SKIP | Tick timings (this engine does not have them yet)');
   if (E.inbox) {
     ok('5-minute Inbox: an empty queue stops at the peek', E.inbox() === 'nothing queued');
     ib.push(['2026-12-05 11:00', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Low"}', '', '', '', '', '']);
