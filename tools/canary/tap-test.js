@@ -1,4 +1,4 @@
-// tomten canary (B-093): the app answers a done or pantry tap before the engine does. Loads the app with made-up data, ticks a
+// tomten canary (B-093): the app answers a done, pantry or capture tap before the engine does. Loads the app with made-up data, ticks a
 // to-do whose POST takes 2 s and checks the row leaves the list at once; then ticks one the engine refuses and checks
 // the row comes back with one plain line. Usage: node tap-test.js [repo root]. Needs Playwright with Chromium.
 const { chromium } = require('playwright');
@@ -25,8 +25,9 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
     const q = rt.request();
     if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) });
     const body = JSON.parse(q.postData() || '{}');
-    if (body.action !== 'done' && body.action !== 'pantry') return rt.fulfill({ body: 'ok' });
+    if (body.action !== 'done' && body.action !== 'pantry' && body.action !== 'todo') return rt.fulfill({ body: 'ok' });
     await new Promise((res) => setTimeout(res, 2000));
+    if (body.action === 'todo') return rt.fulfill({ body: /refuse me/.test(body.text) ? 'refused: the engine is busy' : 'ok H-new' });
     if (body.action === 'pantry') { if (body.item === 'Oats') return rt.fulfill({ body: 'refused: Pantry is held by Chat: groceries (until 11:00)' }); sample.pantry.find((r) => r.Item === body.item).Status = body.to; return rt.fulfill({ body: 'ok' }); }
     if (body.id === 'H-drill') return rt.fulfill({ body: 'refused: H-drill is held by Chat: tidy (until 11:00)' });
     sample.admin.find((r) => r.ID === body.id).Status = 'Done';
@@ -63,6 +64,17 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
     const ban2 = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
     ok('a refused pantry tap goes back with one plain line', (await outs('Out of Oats')) > 0 && /Oats is back to Low/.test(ban2) && !/refused:/.test(ban2), ban2);
   } else ok('the pantry Out button shows (engine offers pantry)', false, 'no Out of Milk button on Home');
+  await p.evaluate(() => { const t = document.querySelector('#tabs button[data-go="today"]'); if (t) t.click(); }); await p.waitForTimeout(300);
+  if (await p.$('#add-text')) {
+    const box = () => p.$eval('#add-text', (x) => x.value);
+    await p.fill('#add-text', 'Buy stamps'); await p.press('#add-text', 'Enter'); await p.waitForTimeout(250);
+    ok('a capture clears the box at once, before the engine answers', await box() === '' && !(await p.$eval('#add-text', (x) => x.disabled)));
+    await p.waitForTimeout(2600);
+    await p.fill('#add-text', 'please refuse me'); await p.press('#add-text', 'Enter'); await p.waitForTimeout(250);
+    const mid = await box(); await p.waitForTimeout(2600);
+    const ban3 = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
+    ok('a refused capture comes back into the box with one plain line', mid === '' && await box() === 'please refuse me' && /back in the box: the engine is busy/.test(ban3), mid + ' | ' + (await box()) + ' | ' + ban3);
+  } else ok('the capture box shows', false);
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

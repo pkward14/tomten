@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '71'; // bump with version.txt on every release
+  const BUILD = '72'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1131,12 +1131,14 @@
     // it keeps to their own private sheet until a routine files it where it belongs.
     const STATEMENT = /^(i |we |my |had |ate |drank |finished |used the last|we'?re out|out of |ran out|weigh[- ]?in|waist|weight |bodyfat|body fat|note that|journal:|felt |slept )/i;
     const now = $('add-now').checked, priv = !householdOnly() && ($('add-private').checked || STATEMENT.test(text));
-    inp.disabled = true;
-    try {
-      await post({ action: 'todo', text, now, private: priv, due: now ? todayIso() : '' });
-      inp.value = ''; $('add-now').checked = false; $('add-private').checked = false; load(true);
-    } catch (e) { alertBanner('That didn’t save: ' + e.message); }
-    finally { inp.disabled = false; inp.focus(); }
+    // B-093: the box clears at once so the next thing can be typed; the capture goes in the background, and if the
+    // engine refuses it the words come back into the box (or the banner, if something new was typed) with one plain line.
+    inp.value = ''; $('add-now').checked = false; $('add-private').checked = false; inp.focus();
+    post({ action: 'todo', text, now, private: priv, due: now ? todayIso() : '' })
+      .then(() => load(true))
+      .catch((e) => { const why = String(e.message || e).replace(/^refused:\s*/, '');
+        if (!inp.value.trim()) { inp.value = text; alertBanner('That didn’t save, so it is back in the box: ' + why); }
+        else alertBanner('That didn’t save: “' + clip(text, 60) + '” (' + why + ')'); });
   });
   $('setup-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
