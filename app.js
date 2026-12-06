@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '73'; // bump with version.txt on every release
+  const BUILD = '74'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -144,6 +144,7 @@
   // B-093: a done tap answers at once. The row shows Done before the engine replies; the call goes in the background,
   // and a refusal puts the row back with one plain line. IDs still on their way stay Done across a refresh.
   const pendingDone = new Set();
+  const pendingRhythm = new Set(); // repeats ticked Done, until the engine answers
   const pendingPantry = new Map(); // pantry item -> the status a tap set, until the engine answers
   function doneNow(r, repaint, before) {
     const was = r.Status; pendingDone.add(r.ID); r.Status = 'Done'; repaint();
@@ -567,7 +568,7 @@
     fill('home-todos', nx.map((x) => nextRow(x, false)), 'All clear.');
     // K-081: things that repeat, shown only when due within two days or late; Done moves them on (RP-17).
     const rt = todayIso(), soon = addDays(rt, 2), canR = (data.can || []).includes('rhythm');
-    const reps = (data.rhythms || []).filter((r) => r.ID && r.Item && /^\d{4}-\d{2}-\d{2}/.test(String(r['Next due'] || '')) && String(r['Next due']).slice(0, 10) <= soon)
+    const reps = (data.rhythms || []).filter((r) => r.ID && r.Item && !pendingRhythm.has(r.ID) && /^\d{4}-\d{2}-\d{2}/.test(String(r['Next due'] || '')) && String(r['Next due']).slice(0, 10) <= soon)
       .sort((x, y) => String(x['Next due']).localeCompare(String(y['Next due'])));
     $('home-repeats-card').hidden = !reps.length;
     fill('home-repeats', reps.map((r) => { const due = String(r['Next due']).slice(0, 10), late = due < rt;
@@ -582,9 +583,10 @@
           catch (e) { save.disabled = false; save.textContent = 'Save'; alertBanner('That didn’t save: ' + e.message); } });
         return el('li', null, el('span', { class: 'grow' }, r.Item), el('span', { class: 'weigh' }, inp, save)); }
       const b = canR ? el('button', { class: 'btn small', type: 'button', text: 'Done', 'aria-label': 'Done: ' + r.Item }) : null;
-      if (b) b.addEventListener('click', async () => { b.disabled = true; b.textContent = 'Saving…';
-        try { const nx = String(await post({ action: 'rhythm', id: r.ID })).split(' ')[1]; r['Next due'] = nx || r['Next due']; r['Last done'] = rt; render(); load(true); }
-        catch (e) { b.disabled = false; b.textContent = 'Done'; alertBanner('That didn’t save: ' + e.message); } });
+      if (b) b.addEventListener('click', () => { b.disabled = true; pendingRhythm.add(r.ID); render(); // B-093: off the list at once
+        post({ action: 'rhythm', id: r.ID })
+          .then((res) => { const nx = String(res).split(' ')[1]; r['Next due'] = nx || r['Next due']; r['Last done'] = rt; pendingRhythm.delete(r.ID); render(); load(true); })
+          .catch((e) => { pendingRhythm.delete(r.ID); render(); alertBanner('That didn’t save, so “' + clip(r.Item, 60) + '” is back on Repeats: ' + String(e.message || e).replace(/^refused:\s*/, '')); }); });
       return el('li', null, el('span', { class: 'grow' }, r.Item),
         el('span', { class: 'pill' + (late ? ' bad' : due <= addDays(rt, 1) ? ' warn' : ''), text: late ? 'was ' + nice(due) : due === rt ? 'Today' : due === addDays(rt, 1) ? 'Tomorrow' : nice(due) }), b); }), '');
     const mineC = admin.filter((r) => claudes(r) && !/^(done|skipped|handled)$/i.test(r.Status || ''));

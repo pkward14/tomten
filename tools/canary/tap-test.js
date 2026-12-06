@@ -9,7 +9,7 @@ const todo = (Item, ID) => ({ Item, Category: 'To-do', For: 'Alex', Due: today, 
 const sample = { at: today + 'T10:00:00', today, me: { who: 'Alex', code: 'AB', scope: 'all', label: 'Alex phone' },
   admin: [todo('Book the plumber', 'H-plumber'), todo('Return the drill', 'H-drill')], projects: [], meals: [], pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'Low' }], balances: [], schedule: [],
   subscriptions: [], monthly: [], transactions: [], week: [], todayPlan: [], food: [], sessions: [], sources: [], runs: [], health: [], friction: [],
-  releases: [], backlog: [], lists: [], members: [], can: ['pantry', 'undo'] };
+  releases: [], backlog: [], lists: [], members: [], can: ['pantry', 'undo', 'rhythm'], rhythms: [{ ID: 'R-bins', Item: 'Bins out', Every: 'Week', 'Next due': today, 'Last done': '' }, { ID: 'R-filter', Item: 'Change the water filter', Every: 'Month', 'Next due': today, 'Last done': '' }] };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const srv = http.createServer((q, r) => {
   const u = decodeURIComponent(q.url.split('?')[0]); const f = path.join(ROOT, u === '/' ? 'index.html' : u);
@@ -25,8 +25,9 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
     const q = rt.request();
     if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) });
     const body = JSON.parse(q.postData() || '{}');
-    if (body.action !== 'done' && body.action !== 'pantry' && body.action !== 'todo') return rt.fulfill({ body: 'ok' });
+    if (['done', 'pantry', 'todo', 'rhythm'].indexOf(body.action) === -1) return rt.fulfill({ body: 'ok' });
     await new Promise((res) => setTimeout(res, 2000));
+    if (body.action === 'rhythm') { if (body.id === 'R-filter') return rt.fulfill({ body: 'refused: Rhythms is held by Chat: house (until 11:00)' }); const x = sample.rhythms.find((r) => r.ID === body.id); x['Next due'] = '2099-01-01'; return rt.fulfill({ body: 'ok 2099-01-01' }); }
     if (body.action === 'todo') return rt.fulfill({ body: /refuse me/.test(body.text) ? 'refused: the engine is busy' : 'ok H-new' });
     if (body.action === 'pantry') { if (body.item === 'Oats') return rt.fulfill({ body: 'refused: Pantry is held by Chat: groceries (until 11:00)' }); sample.pantry.find((r) => r.Item === body.item).Status = body.to; return rt.fulfill({ body: 'ok' }); }
     if (body.id === 'H-drill') return rt.fulfill({ body: 'refused: H-drill is held by Chat: tidy (until 11:00)' });
@@ -75,6 +76,17 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
     const ban3 = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
     ok('a refused capture comes back into the box with one plain line', mid === '' && await box() === 'please refuse me' && /back in the box: the engine is busy/.test(ban3), mid + ' | ' + (await box()) + ' | ' + ban3);
   } else ok('the capture box shows', false);
+  await p.evaluate(() => { const t = document.querySelector('#tabs button[data-go="home"]'); if (t) t.click(); }); await p.waitForTimeout(300);
+  if (await outs('Done: Bins out')) {
+    await p.click('button[aria-label="Done: Bins out"] >> visible=true'); await p.waitForTimeout(250);
+    ok('a repeat Done leaves Repeats at once, before the engine answers', await outs('Done: Bins out') === 0);
+    await p.waitForTimeout(2600);
+    ok('after the engine says ok the repeat stays off', await outs('Done: Bins out') === 0);
+    await p.click('button[aria-label="Done: Change the water filter"] >> visible=true'); await p.waitForTimeout(250);
+    const gone = await outs('Done: Change the water filter') === 0; await p.waitForTimeout(2600);
+    const ban4 = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
+    ok('a refused repeat goes back on Repeats with one plain line', gone && (await outs('Done: Change the water filter')) > 0 && /back on Repeats: Rhythms is held/.test(ban4), ban4);
+  } else ok('the Repeats Done button shows (engine offers rhythm)', false);
   { // on open: the stored copy paints at once and the line says how old it is while the read is on its way
     const c2 = await b.newContext({ viewport: { width: 390, height: 844 } });
     await c2.addInitScript((c) => { try { localStorage.setItem('life.cache', c); } catch (_) {} }, JSON.stringify(Object.assign({}, sample, { at: today + 'T07:05:00' })));
