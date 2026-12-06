@@ -267,6 +267,22 @@ if (/READ_CACHE_SECONDS/.test(src)) {
   } else res.push(['SKIP', 'K-023 bug log (this engine does not have it yet)', '']);
   ctx.CacheService = real;
 }
+if (/function projectNext_/.test(src)) { // K-023 section 2: projects follow their to-dos (RP-06, Ragnar's rgProjectNext_)
+  const HH = books.HOUSEHOLD_ID_xxxxxxxxxxxx, keepP = HH.Projects;
+  HH.Projects = new Sheet('Projects', [['Project', 'Status', 'ID', 'Waiting on', 'Next step', 'Updated'],
+    ['Garden', 'Active', 'P-garden', 'H-rp06', 'Plant once the soil is in', ''],
+    ['Garage', 'Active', 'P-garage', '', 'Clear shelves after H-rp06 is done', ''],
+    ['Attic', 'Done', 'P-attic', '', 'Was waiting on H-rp06', ''],
+    ['Shed', 'Active', 'P-shed', '', 'Waits on H-rp066, not this one', '']]);
+  HH.Admin.v.push(['Buy soil', 'To-do', 'PK', '', 'Needs action', '', '', 'H-rp06', 'Household', 'You', '']);
+  const n0 = HH['Change log'].v.length, r = E.write_(pk, { action: 'done', id: 'H-rp06' }), PV = HH.Projects.v;
+  const marked = /^H-rp06 done \d{4}-\d{2}-\d{2}\. Plant/.test(PV[1][4]) && /^H-rp06 done .*Clear shelves/.test(PV[2][4]) && PV[1][5] === today;
+  ok('K-023 closing a to-do marks the projects about it (RP-06)', r === 'ok' && marked && PV[1][3] === '', r + ' | ' + PV[1][4] + ' | ' + PV[2][4]);
+  ok('K-023 a finished project and a near-miss ID are left alone', PV[3][4] === 'Was waiting on H-rp06' && PV[4][4] === 'Waits on H-rp066, not this one');
+  const logs = HH['Change log'].v.slice(n0).filter((x) => x[2] === 'Projects' && /RP-06/.test(x[4]));
+  ok('K-023 each project change is logged with Before and After', logs.length === 2 && logs[0][7] === 'Plant once the soil is in' && /^H-rp06 done/.test(logs[0][8]), logs.length);
+  HH.Projects = keepP; HH.Admin.v = HH.Admin.v.filter((x) => x[7] !== 'H-rp06');
+} else res.push(['SKIP', 'K-023 projects follow their to-dos (this engine does not have it yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
 res.forEach((x) => console.log(x.join(' | ')));
 // Known open bugs, expected to fail until their Backlog row is decided. Anything else failing fails the canary.
