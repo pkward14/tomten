@@ -66,6 +66,7 @@ const APP = 'aaaaaaaaaaaaaaaa', CONN = 'cccccccccccccccccccccccc', OLD = 'dddddd
 books.SYS.Keys.v.push([sha(APP), 'PK', 'PK', 'all', 'PK phone', 'Active', '']);
 books.SYS.Keys.v.push([sha(CONN), 'PK', 'PK', 'connector', 'ChatGPT', 'Active', '']);
 books.SYS.Keys.v.push([sha(OLD), 'PK', 'PK', 'connector', 'Old ChatGPT', 'Revoked', '']);
+const TELL = 'tttttttttttttttttttttttt'; books.SYS.Keys.v.push([sha(TELL), 'PK', 'PK', 'tell', 'Kitchen mic', 'Active', '']);
 const ss = (id) => ({ getId: () => id, getSpreadsheetTimeZone: () => 'UTC', getSheetByName: (n) => (books[id] || {})[n] || null, insertSheet: (n) => { books[id][n] = new Sheet(n, [[]]); return books[id][n]; } });
 const ctx = {
   console, Date, JSON, Math, Set, Object, String, Number, Array, RegExp, BigInt, Error,
@@ -141,7 +142,7 @@ ok('Logs only grow: an existing log row is never changed', r.error === 'refused'
 ok('Logs only grow: a new log row can be added', call(CONN, { tool: 'write', workbook: 'Private', tab: 'Journal', id: 'J-2', set: { Date: today, Entry: 'Second' }, add: true }).added && P.Journal.v.length === 3);
 r = call(CONN, { tool: 'write', workbook: 'System', tab: 'Switches', id: 'Assistant connector', set: { 'On/Off': 'Off' } });
 ok('The connector cannot flip its own switch', !r.ok && books.SYS.Switches.v[1][1] === 'On', JSON.stringify(r));
-ok('The connector cannot write Keys', call(CONN, { tool: 'write', workbook: 'System', tab: 'Keys', id: 'x', set: { Who: 'me' }, add: true }).error === 'not on the map' && books.SYS.Keys.v.length === 4);
+ok('The connector cannot write Keys', call(CONN, { tool: 'write', workbook: 'System', tab: 'Keys', id: 'x', set: { Who: 'me' }, add: true }).error === 'not on the map' && books.SYS.Keys.v.length === (/function tell_\(/.test(src) ? 5 : 4));
 // 4. log this
 r = call(CONN, { tool: 'log', kind: 'todo', text: 'Book the plumber', now: true });
 let a = H.Admin.v[H.Admin.v.length - 1];
@@ -224,7 +225,7 @@ if (HAS_APPEND) {
   } else console.log('SKIP | Duplicate appends (this engine does not have the guard yet)');
   ok('append: formula columns are refused', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Pantry', set: { Item: 'Rice', 'Days left': '4' } }).error === 'formula columns');
   ok('append: a private fact never goes on the shared Household sheet', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Admin', set: { Item: 'Gift', Visibility: 'Private' } }).error === 'refused');
-  ok('append: Keys and Switches are refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Keys', set: { Who: 'me' } }).error === 'not on the map' && call(CONN, { tool: 'append', workbook: 'System', tab: 'Switches', set: { Switch: 'Assistant connector', 'On/Off': 'On' } }).error === 'refused' && books.SYS.Keys.v.length === 4);
+  ok('append: Keys and Switches are refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Keys', set: { Who: 'me' } }).error === 'not on the map' && call(CONN, { tool: 'append', workbook: 'System', tab: 'Switches', set: { Switch: 'Assistant connector', 'On/Off': 'On' } }).error === 'refused' && books.SYS.Keys.v.length === (/function tell_\(/.test(src) ? 5 : 4));
   // Logs: Result and Landed on may be filled in later; Landed on only once; nothing else changes.
   r = call(CONN, { tool: 'write', workbook: 'System', tab: 'Releases', id: 'R-011', set: { 'Landed on': today, Result: 'Live' } });
   ok('write on a log: Landed on and Result may be filled in later', r.ok && books.SYS.Releases.v[3][4] === today && books.SYS.Releases.v[3][3] === 'Live', JSON.stringify(r));
@@ -325,7 +326,7 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
   ok('Inbox append: the engine hands out the ID and the Result names it', st(2) === 'Done' && /"id":"R-\d+"/.test(res(2)), res(2));
   ok('Inbox read: Result holds just those rows and columns', st(3) === 'Done' && /"rows":\[\{"Item":[^}]*"Status":"Out"\},\{"Item":"Eggs"/.test(res(3)) && !/Last 4|Days left/.test(res(3)), res(3));
   ok('Inbox todo: lands on the list', st(4) === 'Done' && H.Admin.v.some((r) => r[0] === 'Buy stamps'), res(4));
-  ok('Inbox: Keys can never be written', st(5) === 'Refused' && books.SYS.Keys.v.length === 4, res(5));
+  ok('Inbox: Keys can never be written', st(5) === 'Refused' && books.SYS.Keys.v.length === (/function tell_\(/.test(src) ? 5 : 4), res(5));
   ok('Inbox: bad JSON and unknown actions are refused and say why', st(6) === 'Refused' && /not JSON/.test(res(6)) && st(7) === 'Refused' && /unknown action/.test(res(7)));
   ok('Inbox: a refusal carries its request', /\[request: write \| System \| Keys \| x \| Set \{"Who":"me"\} \| by Claude\]/.test(res(5)), res(5));
   ok('Inbox: a row already applied is left alone', ib[8][10] === 'ok earlier' && H.Pantry.v.find((x) => x[2] === 'P-eggs')[1] === eggsBefore);
@@ -409,6 +410,15 @@ if (/const pkgTools_ = /.test(src)) {
   delete ctx.PACKAGE;
 } else res.push(['SKIP', 'package tools (this engine has no hook yet)', '']);
 // Row holds (K-022 stage 3): a row someone else lists on System > Live, not yet expired, is theirs until then.
+if (/function tell_\(/.test(src)) { // B-095 step 1 (D-050): a device key that may only tell
+  const tell = (k, body) => JSON.parse(E.doPost({ parameter: { api: 'tell', k: k }, postData: { contents: JSON.stringify(body) } }));
+  const n0 = P.Tasks.v.length;
+  const t1 = tell(TELL, { text: 'we are out of dish soap' });
+  const row = P.Tasks.v[P.Tasks.v.length - 1];
+  ok('tell: a tell key puts the words on the owner\'s private list as a Capture, naming the device, and answers only ok', JSON.stringify(t1) === '{"ok":true}' && P.Tasks.v.length === n0 + 1 && row[0] === 'we are out of dish soap' && row[1] === 'Capture' && row[8] === 'Private' && /tomten device \(PK \(Kitchen mic\)\)/.test(row[6]) && lastLog(P).Run === 'Device', JSON.stringify(t1) + JSON.stringify(row));
+  ok('tell: a tell key opens nothing else (app read, app actions, connector)', !E.member_({ parameter: { k: TELL } }) && E.lifeRead(TELL).error === 'denied' && E.doPost({ parameter: { k: TELL }, postData: { contents: '{"action":"todo","text":"x"}' } }) === 'denied' && call(TELL, { tool: 'map' }).error === 'denied');
+  ok('tell: other keys cannot use it, and empty or long text is refused with nothing written', tell(APP, { text: 'x' }).error === 'denied' && tell(CONN, { text: 'x' }).error === 'denied' && tell('eeeeeeeeeeeeeeeeeeeeeeee', { text: 'x' }).error === 'denied' && tell(TELL, { text: '  ' }).error === 'empty' && /too long/.test(tell(TELL, { text: 'x'.repeat(501) }).error) && P.Tasks.v.length === n0 + 1);
+}
 if (/function heldBy_\(/.test(src)) {
   books.SYS.Switches.v[1][1] = 'On';
   const at = (min) => new Date(Date.now() + min * 60000).toISOString().slice(0, 16).replace('T', ' ');
