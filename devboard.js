@@ -482,6 +482,10 @@
       const mode = modeLine(input);
       const evidence = [P.pct + '% of the launch list done', P.ready ? 'ready ' + nice(P.ready) : 'not shrinking yet', late ? late + ' past target' : '', mode ? (/manual/.test(mode.className) ? 'Manual until ' + (mode.textContent.match(/until ([^:]+)/) || [, ''])[1] : 'Automatic') : '', input.checked ? 'checked ' + String(input.checked.textContent || input.checked).replace(/^\s*·\s*/, '').trim() : ''].filter(Boolean).join(' · ');
       const effRows = (input.health || []).filter((h) => h.Indicator === 'I20 Token efficiency' && h.Value !== '' && !isNaN(Number(h.Value))).sort((x, y) => String(x.Date).localeCompare(String(y.Date)));
+      // B-092: yesterday's open-to-data median and 90th percentile (the engine's daily Health rows), beside pace
+      const spLast = (ind) => { const r = (input.health || []).filter((h) => h.Indicator === ind && h.Value !== '' && !isNaN(Number(h.Value))).sort((x, y) => String(x.Date).localeCompare(String(y.Date))); return r.length ? Number(r[r.length - 1].Value) : null; };
+      const spO = spLast('Speed: open (ms)'), spP = spLast('Speed: open p90 (ms)'), sec = (ms) => (Math.round(ms / 100) / 10) + ' s';
+      const spTxt = spO == null ? '' : ' · opens in ' + sec(spO) + (spP != null ? ' (slowest tenth ' + sec(spP) + ')' : '');
       const effV = effRows.length ? Math.round(Number(effRows[effRows.length - 1].Value)) : null;
       const effL = (input.lists || []).find((r) => r.List === 'Indicator' && r.Value === 'I20 Token efficiency');
       const effT = effL && String(effL.Target || '').match(/\d+/) ? Number(String(effL.Target).match(/\d+/)[0]) : 80;
@@ -505,7 +509,7 @@
         : (nYou ? el('div', { class: 'tdv-card' }, el('ul', { class: 'tdv-list' }, taps.filter((t) => !t.blocked).slice(0, 6).map(taskLi))) : null);
       root.replaceChildren(el('div', { class: 'tdv' },
         el('p', { class: 'tdv-head', text: nYou ? nYou + (nYou === 1 ? ' thing needs you.' : ' things need you.') : 'Nothing needs you.' }),
-        el('p', { class: 'tdv-sub tdv-ev', text: evidence }),
+        el('p', { class: 'tdv-sub tdv-ev', text: evidence + spTxt }),
         gauges,
         needs,
         fold('pace', 'Launch pace', launchCard(M, P)),

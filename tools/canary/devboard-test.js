@@ -26,6 +26,12 @@ const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
   ok('A release with Landed on filled is not In flight, whatever its Result says (B-053)', !/R-901/.test(out.text));
   ok('A release with Landed on blank that waits is listed as Not landed', /R-902/.test(out.text) && /Not landed/.test(out.text));
   ok('A release that never waited is not listed', !/R-903/.test(out.text));
+  const ev = await p.evaluate(() => {
+    TomtenDev.render(document.getElementById('x'), { backlog: [], releases: [], tasks: [], lists: [], usage: [], today: '2026-12-06',
+      health: [{ Date: '2026-12-04', Indicator: 'Speed: open (ms)', Value: '3000' }, { Date: '2026-12-05', Indicator: 'Speed: open (ms)', Value: '1240' }, { Date: '2026-12-05', Indicator: 'Speed: open p90 (ms)', Value: '4100' }] });
+    return (document.querySelector('.tdv-ev') || {}).textContent || '';
+  });
+  ok('B-092: the evidence line gives the newest open-time median and slowest tenth', /opens in 1\.2 s \(slowest tenth 4\.1 s\)/.test(ev), ev);
   await b.close();
   res.forEach((r) => console.log(r.join(' | ')));
   const bad = res.filter((r) => r[0] === 'FAIL');
