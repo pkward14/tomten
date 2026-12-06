@@ -151,9 +151,45 @@ ok('log todo: a statement is kept as a private Capture for the routine to file',
 r = call(CONN, { tool: 'log', kind: 'done', id: 'H-paperwork' });
 ok('log done: closes it and ripples (Schedule block marked, waiting row unblocked)', r.ok && P.Tasks.v[1][4] === 'Done' && /\(done/.test(P.Schedule.v[1][2]) && H.Admin.v[1][4] === 'Needs action' && H.Admin.v[1][10] === '', JSON.stringify(r));
 ok('log: unknown kinds are refused with the list', call(CONN, { tool: 'log', kind: 'meal', text: 'x' }).error === 'unknown kind');
-ok('Unknown tools are refused with the four names', call(CONN, { tool: 'delete' }).tools.join() === 'map,read,write,log');
+const HAS_APPEND = /function cAppend_\(/.test(src);
+ok('Unknown tools are refused with the tool names', call(CONN, { tool: 'delete' }).tools.join() === (HAS_APPEND ? 'map,read,write,log,append' : 'map,read,write,log'));
 ok('After connector calls, the app still logs Run App', (E.write_(E.member_({ parameter: { k: APP } }), { action: 'todo', text: 'Call the vet' }), lastLog(H).Run === 'App'));
 ok('A connector key shows on the app\'s Devices list so the owner can switch it off', (E.lifeRead(APP).access || []).some((x) => x.key === 'ChatGPT' && x.scope === 'connector'));
+
+// append: tomten hands out the ID and the time (K-023 step d2, Ragnar's Inbox 'append' moved into the kit), when the engine has it.
+if (HAS_APPEND) {
+  books.SYS.Releases = new Sheet('Rel', [['Release ID', 'Date', 'What changed', 'Result', 'Landed on'], ['R-009', '2026-12-01', 'Old', '', ''], ['R-010', '2026-12-02', 'Newer', '', '']]);
+  books.SYS.Backlog = new Sheet('BL', [['Backlog ID', 'Idea', 'Status', 'Added on'], ['K-004', 'a', 'To build', ''], ['B-007', 'b', 'To build', '']]);
+  books.SYS['Backlog archive'] = new Sheet('BA', [['Backlog ID', 'Idea'], ['K-012', 'closed long ago']]);
+  books.SYS['Backlog archive'].getLastRow = function () { return this.v.length; };
+  books.SYS.Schema.v.push(['t8', 'System', '', 'Releases', 'Log', 'Release ID | Date | What changed | Result | Landed on', ''], ['t9', 'System', '', 'Backlog', 'Record', 'Backlog ID | Idea | Status | Added on', ''], ['t10', 'System', '', 'Runs', 'Log', 'Run ID | Adapter', '']);
+  r = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': 'New thing' } });
+  const rel = books.SYS.Releases.v[3] || [];
+  ok('append: hands out the next ID and stamps the date', r.ok && r.id === 'R-011' && rel[0] === 'R-011' && rel[1] === today && r.at === today, JSON.stringify([r, rel]));
+  ok('append: logged with Run Connector, Row ID and After', lastLog(P).Run === 'Connector' && lastLog(P)['Row ID'] === 'R-011' && /New thing/.test(lastLog(P).After), JSON.stringify(lastLog(P)));
+  ok('append: the lock is held and released', ctx.__locks === 0);
+  ok('append: an ID sent in set is refused (tomten hands it out)', call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'Release ID': 'R-999', 'What changed': 'x' } }).error === 'refused' && books.SYS.Releases.v.length === 4);
+  ok('append: a tab that mixes series needs a prefix', call(CONN, { tool: 'append', workbook: 'System', tab: 'Backlog', set: { Idea: 'c' } }).error === 'refused' && books.SYS.Backlog.v.length === 3);
+  r = call(CONN, { tool: 'append', workbook: 'System', tab: 'Backlog', prefix: 'K-', set: { Idea: 'c', Status: 'To build' } });
+  ok('append: IDs in Backlog archive are never handed out again', r.ok && r.id === 'K-013' && books.SYS.Backlog.v[3][3] === today, JSON.stringify([r, books.SYS.Backlog.v[3]]));
+  r = call(CONN, { tool: 'append', workbook: 'System', tab: 'Runs', set: { Adapter: 'Morning' } });
+  ok('append: Runs needs its own Run ID', r.error === 'no id' && books.SYS.Runs.v.length === 1, JSON.stringify(r));
+  r = call(CONN, { tool: 'append', workbook: 'System', tab: 'Runs', set: { 'Run ID': 'morning-20261205-0651', Adapter: 'Morning' } });
+  ok('append: Runs keeps the writer\'s Run ID and stamps Ended', r.ok && r.id === 'morning-20261205-0651' && books.SYS.Runs.v[1][4] !== '', JSON.stringify([r, books.SYS.Runs.v[1]]));
+  ok('append: the same Run ID twice is refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Runs', set: { 'Run ID': 'morning-20261205-0651', Adapter: 'Morning' } }).error === 'refused' && books.SYS.Runs.v.length === 2);
+  books.SYS.Runs.v.splice(1); // leave Runs as the upkeep checks below expect it
+  ok('append: formula columns are refused', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Pantry', set: { Item: 'Rice', 'Days left': '4' } }).error === 'formula columns');
+  ok('append: a private fact never goes on the shared Household sheet', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Admin', set: { Item: 'Gift', Visibility: 'Private' } }).error === 'refused');
+  ok('append: Keys and Switches are refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Keys', set: { Who: 'me' } }).error === 'not on the map' && call(CONN, { tool: 'append', workbook: 'System', tab: 'Switches', set: { Switch: 'Assistant connector', 'On/Off': 'On' } }).error === 'refused' && books.SYS.Keys.v.length === 4);
+  // Logs: Result and Landed on may be filled in later; Landed on only once; nothing else changes.
+  r = call(CONN, { tool: 'write', workbook: 'System', tab: 'Releases', id: 'R-011', set: { 'Landed on': today, Result: 'Live' } });
+  ok('write on a log: Landed on and Result may be filled in later', r.ok && books.SYS.Releases.v[3][4] === today && books.SYS.Releases.v[3][3] === 'Live', JSON.stringify(r));
+  ok('write on a log: Landed on is filled only once', call(CONN, { tool: 'write', workbook: 'System', tab: 'Releases', id: 'R-011', set: { 'Landed on': '2030-01-01' } }).error === 'refused' && books.SYS.Releases.v[3][4] === today);
+  ok('write on a log: any other column stays add-only', call(CONN, { tool: 'write', workbook: 'System', tab: 'Releases', id: 'R-011', set: { 'What changed': 'rewritten' } }).error === 'refused' && books.SYS.Releases.v[3][2] === 'New thing');
+  const long = 'x'.repeat(900);
+  r = call(CONN, { tool: 'write', workbook: 'System', tab: 'Backlog', id: 'K-004', set: { Idea: long } });
+  ok('write: a long After is cut to 300 characters in the Change log, the cell keeps it all', r.ok && books.SYS.Backlog.v[1][1] === long && /\[cut: 900 characters\]/.test(lastLog(P).After) && lastLog(P).After.length < 400, String(lastLog(P).After).length);
+}
 
 // The same tools spoken as MCP (ChatGPT developer mode), when the engine has it.
 if (/function mcp_\(/.test(src)) {
@@ -163,7 +199,7 @@ if (/function mcp_\(/.test(src)) {
   ok('MCP notifications get no answer', rpc(CONN, { jsonrpc: '2.0', method: 'notifications/initialized' }) === '');
   q = rpc(CONN, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
   const tl = (q.result && q.result.tools) || [];
-  ok('MCP tools/list: the four tools; map and read marked read-only, write and log not', tl.map((t) => t.name).join() === 'map,read,write,log' && tl[0].annotations.readOnlyHint === true && tl[1].annotations.readOnlyHint === true && tl[2].annotations.readOnlyHint === false && tl.every((t) => t.inputSchema && t.inputSchema.type === 'object'), JSON.stringify(tl.map((t) => [t.name, t.annotations])));
+  ok('MCP tools/list: every tool; map and read marked read-only, the writers not', tl.map((t) => t.name).join() === (HAS_APPEND ? 'map,read,write,append,log' : 'map,read,write,log') && tl[0].annotations.readOnlyHint === true && tl[1].annotations.readOnlyHint === true && tl.slice(2).every((t) => t.annotations.readOnlyHint === false) && tl.every((t) => t.inputSchema && t.inputSchema.type === 'object'), JSON.stringify(tl.map((t) => [t.name, t.annotations])));
   q = rpc(APP, { jsonrpc: '2.0', id: 3, method: 'tools/list' });
   ok('MCP refuses an app key', q.error && q.error.code === -32001);
   q = rpc(CONN, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'write', arguments: { workbook: 'Household', tab: 'Pantry', id: 'P-eggs', set: { Status: 'In stock' } } } });
