@@ -178,6 +178,10 @@ if (HAS_APPEND) {
   ok('append: Runs keeps the writer\'s Run ID and stamps Ended', r.ok && r.id === 'morning-20261205-0651' && books.SYS.Runs.v[1][4] !== '', JSON.stringify([r, books.SYS.Runs.v[1]]));
   ok('append: the same Run ID twice is refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Runs', set: { 'Run ID': 'morning-20261205-0651', Adapter: 'Morning' } }).error === 'refused' && books.SYS.Runs.v.length === 2);
   books.SYS.Runs.v.splice(1); // leave Runs as the upkeep checks below expect it
+  { const future = new Date(Date.now() + 60 * 60000).toISOString().slice(0, 16).replace('T', ' ');
+    const rr = call(CONN, { tool: 'append', workbook: 'System', tab: 'Runs', set: { 'Run ID': 'evening-x', Adapter: 'Evening', Started: future } });
+    ok('append: a time an hour ahead of the clock is replaced with the engine\'s time and says so', rr.ok && books.SYS.Runs.v[1][3] !== future && /ahead of the engine clock/.test(rr.clock || ''), JSON.stringify([rr, books.SYS.Runs.v[1]]));
+    books.SYS.Runs.v.splice(1); }
   ok('append: formula columns are refused', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Pantry', set: { Item: 'Rice', 'Days left': '4' } }).error === 'formula columns');
   ok('append: a private fact never goes on the shared Household sheet', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Admin', set: { Item: 'Gift', Visibility: 'Private' } }).error === 'refused');
   ok('append: Keys and Switches are refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Keys', set: { Who: 'me' } }).error === 'not on the map' && call(CONN, { tool: 'append', workbook: 'System', tab: 'Switches', set: { Switch: 'Assistant connector', 'On/Off': 'On' } }).error === 'refused' && books.SYS.Keys.v.length === 4);
@@ -283,6 +287,7 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
   ok('Inbox todo: lands on the list', st(4) === 'Done' && H.Admin.v.some((r) => r[0] === 'Buy stamps'), res(4));
   ok('Inbox: Keys can never be written', st(5) === 'Refused' && books.SYS.Keys.v.length === 4, res(5));
   ok('Inbox: bad JSON and unknown actions are refused and say why', st(6) === 'Refused' && /not JSON/.test(res(6)) && st(7) === 'Refused' && /unknown action/.test(res(7)));
+  ok('Inbox: a refusal carries its request', /\[request: write \| System \| Keys \| x \| Set \{"Who":"me"\} \| by Claude\]/.test(res(5)), res(5));
   ok('Inbox: a row already applied is left alone', ib[8][10] === 'ok earlier' && H.Pantry.v.find((x) => x[2] === 'P-eggs')[1] === eggsBefore);
   ok('Inbox: upkeep counts its changes (reads not counted) and logs one Runs row', /^ok 3$/.test(String(out)) && books.SYS.Runs.v.length === runsBefore + 1 && /inbox 4 done, 3 refused/.test(books.SYS.Runs.v[books.SYS.Runs.v.length - 1][10]), String(out) + ' ' + JSON.stringify(books.SYS.Runs.v[books.SYS.Runs.v.length - 1]));
   ok('Inbox: a second upkeep applies nothing twice', E.upkeep() === 'ok 0' && ib.filter((r) => r[9] === 'Done').length === 5);
