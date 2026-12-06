@@ -356,6 +356,25 @@ if (/const pkgTools_ = /.test(src)) {
   ok('package tools: listed by the MCP door after the kit\'s, run through the connector and MCP, refusals are errors, a broken tool is an error, a kit name is never replaced', list.indexOf('echo') !== -1 && list.indexOf('boom') !== -1 && list.filter((n) => n === 'write').length === 1 && e1.ok && e1.result === 'ok echoed hi' && /said no/.test(e2.error || '') && /broke/.test(e3.error || '') && !mc.isError && mc.structuredContent.result === 'ok echoed mcp' && w.result !== 'ok hijacked' && got.length === 3, JSON.stringify([list, e1, e2, e3, mc.structuredContent, w]));
   delete ctx.PACKAGE;
 } else res.push(['SKIP', 'package tools (this engine has no hook yet)', '']);
+// Row holds (K-022 stage 3): a row someone else lists on System > Live, not yet expired, is theirs until then.
+if (/function heldBy_\(/.test(src)) {
+  books.SYS.Switches.v[1][1] = 'On';
+  const at = (min) => new Date(Date.now() + min * 60000).toISOString().slice(0, 16).replace('T', ' ');
+  const pm = () => H.Pantry.v.find((x) => x[2] === 'P-milk')[1];
+  books.SYS.Live = new Sheet('Live', [['Who', 'Link', 'Working on', 'Started', 'Last seen', 'Expires'],
+    ['Manual: pantry restock (Dec 6)', '', 'P-milk, the Pantry tab', '', '', at(60)],
+    ['Old chat', '', 'P-milk', '', '', at(-60)]]);
+  const was = pm(), n1 = logCount();
+  let h = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { Status: 'Gone' } });
+  ok('Row holds: a write to a row someone else holds is refused, naming who and until when', h.error === 'held' && /Manual: pantry restock/.test(h.say) && h.until === at(60) && pm() === was && logCount() === n1, JSON.stringify(h));
+  books.SYS.Live.v[1][2] = 'P-milkshake, P-milk-old';
+  h = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { Status: 'Gone' } });
+  ok('Row holds: only the whole ID counts (P-milkshake does not hold P-milk), and an expired holder holds nothing', h.ok && pm() === 'Gone' && was !== 'Gone', JSON.stringify(h));
+  books.SYS.Live.v[1][2] = 'P-milk'; books.SYS.Live.v[1][0] = 'Chat: PK (phone)';
+  h = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { Status: was } });
+  ok('Row holds: the holder\'s own writes go through (Who compared without Manual:/Chat: and brackets)', h.ok && pm() === was && was !== 'Gone', JSON.stringify(h));
+  delete books.SYS.Live;
+} else console.log('SKIP | Row holds (this engine does not have them yet)');
 const fails = res.filter((x) => x[0] === 'FAIL');
 res.forEach((x) => console.log(x.join(' | ')));
 console.log((fails.length ? 'CANARY FAIL: ' : 'CANARY OK: ') + (res.length - fails.length) + ' passed, ' + fails.length + ' failed' + (BOUND ? ' (bound mode)' : ''));
