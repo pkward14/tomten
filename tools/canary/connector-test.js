@@ -360,6 +360,15 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
     ok('5-minute Inbox: an empty queue stops at the peek', E.inbox() === 'nothing queued');
     ib.push(['2026-12-05 11:00', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Low"}', '', '', '', '', '']);
     ok('5-minute Inbox: a queued row is applied', E.inbox() === 'ok 1 done, 0 refused' && H.Pantry.v[1][1] === 'Low' && ib[ib.length - 1][9] === 'Done' && ctx.__locks === 0);
+    if (/INBOX_BUDGET_MS/.test(src)) { // B-070 guard: a tick stops taking new rows past its time budget, never before its first row
+      const nB = ib.length;
+      ib.push(['now', 'Claude', 'pantry', '', '', '', '', '{"item":"Eggs","to":"out"}', '', '', '', ''], ['now', 'Claude', 'pantry', '', '', '', '', '{"item":"Eggs","to":"low"}', '', '', '', '']);
+      vm.runInContext('INBOX_BUDGET_MS = -1', ctx);
+      const o1 = E.inbox(), s1 = [ib[nB][9], ib[nB + 1][9]];
+      vm.runInContext('INBOX_BUDGET_MS = 150000', ctx);
+      const o2 = E.inbox();
+      ok('5-minute Inbox: past its time budget a tick applies one row and leaves the rest, in order, for the next tick', /1 done, 0 refused, 1 left for the next tick/.test(o1) && s1[0] === 'Done' && !s1[1] && o2 === 'ok 1 done, 0 refused' && ib[nB + 1][9] === 'Done', o1 + ' / ' + o2 + ' / ' + JSON.stringify(s1));
+    } else console.log('SKIP | Inbox time budget (this engine does not have it yet)');
     books.SYS.Switches.v[3][1] = 'Off';
     ib.push(['2026-12-05 11:01', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Out"}', '', '', '', '', '']);
     ok('5-minute Inbox: does nothing while Engine upkeep is Off', E.inbox() === 'off' && H.Pantry.v[1][1] === 'Low');
