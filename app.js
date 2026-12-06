@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '78'; // bump with version.txt on every release
+  const BUILD = '79'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1192,6 +1192,23 @@
         if (!inp.value.trim()) { inp.value = text; alertBanner('That didn’t save, so it is back in the box: ' + why); }
         else alertBanner('That didn’t save: “' + clip(text, 60) + '” (' + why + ')'); });
   });
+  // B-095 part 2 (D-069, D-074 free version first): talk instead of typing, where the device itself can turn speech into
+  // words (no model, no money). Tap Talk, speak, and the words show in the box as they are heard; it stops by itself
+  // after a pause (or tap again). Nothing is sent by itself: the words wait in the box for Enter, so a mishearing is
+  // fixed first. A device without speech recognition never shows the button.
+  (() => { const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('add-mic'); if (!SR || !b) return;
+    b.hidden = false; let rec = null;
+    const done = () => { rec = null; b.setAttribute('aria-pressed', 'false'); b.textContent = 'Talk'; $('add-text').focus(); };
+    b.addEventListener('click', () => {
+      if (rec) { try { rec.stop(); } catch (_) { done(); } return; }
+      const inp = $('add-text'), base = inp.value.trim(); rec = new SR();
+      rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = false;
+      rec.onresult = (e) => { let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; inp.value = (base ? base + ' ' : '') + t.trim(); };
+      rec.onerror = (e) => { if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); };
+      rec.onend = done;
+      try { rec.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; } catch (_) { done(); }
+    });
+  })();
   $('setup-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const raw = $('setup-url').value.trim(), link = raw.includes('#') ? new URLSearchParams(raw.split('#')[1]) : null;

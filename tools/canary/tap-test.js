@@ -146,6 +146,21 @@ const speeds = []; // B-092: what the app said about its own speed
     } else ok('B-093: the block buttons show on Today (engine offers block)', false, await hero());
     await c3.close();
   }
+  { // B-095 part 2: Talk puts the words heard into the box and sends nothing by itself (a pretend recognizer)
+    const c4 = await b.newContext({ viewport: { width: 390, height: 844 } }), sent = [];
+    await c4.addInitScript(() => { window.webkitSpeechRecognition = function () { const r = this;
+      r.start = () => setTimeout(() => { r.onresult({ results: [[{ transcript: 'buy' }], [{ transcript: ' stamps' }]] }); setTimeout(() => r.onend(), 50); }, 50); r.stop = () => r.onend(); }; window.SpeechRecognition = window.webkitSpeechRecognition; });
+    await c4.route('https://backend.example/**', async (rt) => { const q = rt.request(); if (q.method() === 'POST') { sent.push(JSON.parse(q.postData() || '{}').action); return rt.fulfill({ body: 'ok' }); } rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }); });
+    await c4.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p4 = await c4.newPage(); p4.on('pageerror', (e) => console.log('PAGEERR', e.message)); p4.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE', m.text()); });
+    await p4.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p4.waitForTimeout(1200); await p4.evaluate(() => { const t = document.querySelector('#tabs button[data-go="today"]'); if (t) t.click(); }); await p4.waitForTimeout(200);
+    const shown = await p4.$eval('#add-mic', (x) => !x.hidden && x.offsetParent !== null).catch(() => false);
+    if (shown) { await p4.click('#add-mic'); await p4.waitForTimeout(400); }
+    const val = await p4.$eval('#add-text', (x) => x.value), lab = await p4.$eval('#add-mic', (x) => x.textContent);
+    ok('B-095: Talk shows where the device can hear, puts the words in the box and sends nothing by itself', shown && val === 'buy stamps' && lab === 'Talk' && sent.indexOf('todo') === -1, [shown, val, lab, sent].join(' | '));
+    await c4.close();
+  }
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
