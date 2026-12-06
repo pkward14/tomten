@@ -374,6 +374,14 @@ if (E.screens_) { // K-023 section 2: Screens move into the kit (Ragnar's D-048 
   r = E.write_(pk, { action: 'pick', screen: 'SC-1', row: 3 });
   ok('Screens: a "link" that is not a web address is left blank', r === 'ok picked' && HH.Gifts.v[1][1] === 'Book' && HH.Gifts.v[1][3] === '', HH.Gifts.v[1].join('|'));
   ok('Screens: refusals (past picking, unknown screen, bad row, no options table)', /already past picking/.test(E.write_(pk, { action: 'pick', screen: 'SC-1', row: 4 })) && /no such screen/.test(E.write_(pk, { action: 'pick', screen: 'SC-9', row: 2 })) && /no such option/.test(E.write_(pk, { action: 'pick', screen: 'SC-1', row: 99 })) && /takes no picks/.test(E.write_(pk, { action: 'pick', screen: 'SC-2', row: 2 })));
+  // B-096 part 1: a 'home' row names the screen the app opens to; it reads no table and only plain screen words pass
+  const keepSc = SC.Screens.v.length;
+  SC.Screens.v.push(['SC-h1', '', 'Home', 'Home', '', '', '{"opens":"Dev"}', 'Owner', 'On', today], ['SC-h2', '', 'Bad home', 'home', '', '', '{"opens":"javascript:alert(1)"}', 'Owner', 'On', today]);
+  const hAll = E.read_(pk), hHh = E.read_(sj), h1 = (hAll.screens || []).find((x) => x.id === 'SC-h1') || {}, h2 = (hAll.screens || []).find((x) => x.id === 'SC-h2') || {};
+  ok('Screens: a home row carries the screen it opens (lower case), no error and no items', h1.shape === 'home' && h1.opens === 'dev' && !h1.error && !(h1.items || []).length, JSON.stringify(h1));
+  ok('Screens: a home row whose opens is not a plain screen word opens nothing', h2.opens === '' && !h2.error, JSON.stringify(h2));
+  ok('Screens: an Owner home row never reaches a household key', !(hHh.screens || []).some((x) => x.shape === 'home'), ids(hHh));
+  SC.Screens.v.length = keepSc;
   SC.Schema.v.length = keepSchema; HH['Change log'].v.length = keepHLog; PV['Change log'].v.length = keepPLog;
   delete SC.Screens; delete SC.Lifecycles; delete HH.Gifts; delete HH['Gift ideas']; delete PV.Gifts;
 } else res.push(['SKIP', 'Screens (this engine does not have them yet)', '']);

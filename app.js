@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '88'; // bump with version.txt on every release
+  const BUILD = '89'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -195,6 +195,15 @@
   // ---------- screens ----------
   const SCREENS = ['today', 'home', 'money', 'body', 'book', 'business', 'dev', 'pscreen', 'system'];
   const PROJ = ['book', 'business', 'dev', 'pscreen'];
+  // B-096 part 1 (D-072): the view the app opens to is a System Screens row (Shape 'home', Shows {"opens": "<screen>"}),
+  // not code. A 'home' row is never a project screen. It applies once per open, only while no screen was asked for
+  // (a #screen link or a tap wins), and only to a screen this key can see; with no such row the app opens to Today.
+  const projScreens = () => ((data && data.screens) || []).filter((s) => s.shape !== 'home');
+  const homeView = () => {
+    const h = ((data && data.screens) || []).find((s) => s.shape === 'home' && s.opens);
+    return h && SCREENS.includes(h.opens) && h.opens !== 'pscreen' && h.opens !== 'system' && has(h.opens) ? h.opens : '';
+  };
+  let homeDone = false;
   function go(name, push) {
     if (push && installHint) { installHint = false; $('banner').hidden = true; }
     if (name === 'projects') name = store.get('life.proj') || 'book';
@@ -234,7 +243,7 @@
     if (name === 'body') return !!((data.week || []).length || (data.sessions || []).length);
     if (name === 'book') return !!(data.book || []).length;
     // Elevated projects (D-048): shown only when the engine sends a screen for one
-    if (name === 'pscreen') return !!(data.screens || []).length;
+    if (name === 'pscreen') return !!projScreens().length;
     if (name === 'business') return 'bizOwners' in data || !!((data.bizWeekly || []).length || (data.bizSales || []).length || (data.bizInvoices || []).length);
     return true;
   };
@@ -255,12 +264,13 @@
     document.querySelectorAll('#tabs button').forEach((b) => { b.hidden = (hh && !['home', 'money'].includes(b.dataset.go)) || !has(b.dataset.go); });
     // Projects holds Book, Business and tomten dev; the switch shows when two or more are there
     projSeg();
-    document.querySelectorAll('.proj-seg').forEach((g) => { g.hidden = PROJ.filter((x) => x !== 'pscreen').filter(has).length + (data.screens || []).length < 2; g.querySelectorAll('button').forEach((b) => { b.hidden = !has(b.dataset.proj); }); });
+    document.querySelectorAll('.proj-seg').forEach((g) => { g.hidden = PROJ.filter((x) => x !== 'pscreen').filter(has).length + projScreens().length < 2; g.querySelectorAll('button').forEach((b) => { b.hidden = !has(b.dataset.proj); }); });
     $('sys-btn').hidden = hh;
     const cur = (location.hash || '').slice(1);
     if (cur && SCREENS.includes(cur) && !has(cur)) go('today', true);
     $('home-seg').hidden = hh; $('add-private-wrap').hidden = hh;
     if (hh && !['home', 'money'].includes((location.hash || '').slice(1))) go('home', true);
+    if (!homeDone) { homeDone = true; const hv = !hh && !SCREENS.includes((location.hash || '').slice(1)) ? homeView() : ''; if (hv && shown !== hv) go(hv, false); }
     renderName();
     if (!hh) { renderToday(); renderBody(); renderBook(); renderBusiness(); renderDev(); renderScreens(); renderSystem(); }
     renderHome(); renderMoney();
@@ -803,7 +813,7 @@
   // drawing below. A new screen is a new row on that tab; a new kind of screen is a new Shape here.
   let curScreen = store.get('life.pscreen') || '';
   function projSeg() {
-    const list = (data && data.screens) || [];
+    const list = projScreens();
     if (list.length && !list.some((s) => s.id === curScreen)) curScreen = list[0].id;
     document.querySelectorAll('.proj-seg').forEach((g) => {
       g.querySelectorAll('button[data-screen]').forEach((b) => b.remove());
@@ -840,7 +850,7 @@
     }
   };
   function renderScreens() {
-    const list = data.screens || []; if (!list.length) return;
+    const list = projScreens(); if (!list.length) return;
     const s = list.find((x) => x.id === curScreen) || list[0];
     $('pscreen').dataset.title = s.title;
     // headline: how many sit at each step, in the order the steps happen
