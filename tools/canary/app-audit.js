@@ -12,6 +12,7 @@ const sample = {
     { Item: 'Renew passport', Category: 'Documents', For: 'Alex', Due: '', Status: 'To do', ID: 'AB-passport', Visibility: 'Private', 'Who does it': 'Claude starts' }],
   projects: [{ Project: 'Kitchen', Area: 'Home', Status: 'Active', 'Next step': 'Get quotes', Updated: today, ID: 'P-kitchen', Visibility: 'Household' }],
   meals: [{ Date: today, Day: 'Fri', Breakfast: 'Oats', Lunch: 'Soup', Notes: '', Dinner: 'Meatballs (RC-007) + rice (RC-047)' }],
+  nekoMeals: [{ Date: today, Day: 'Fri', Breakfast: 'Yogurt', Lunch: 'Pasta', 'PM snack': 'Pear', Dinner: 'Our dinner (Meatballs)' }],
   pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'In stock' }],
   balances: [{ Account: 'Checking', Owner: 'Joint', Kind: 'Bank', Balance: '$4,200', 'As of': today }],
   schedule: [{ _row: 2, Date: today, Start: '9:00 AM', End: '10:00 AM', Block: 'Admin', 'What to do': 'Bills and email' }, { _row: 3, Date: today, Start: '10:00 AM', End: '11:30 AM', Block: 'Deep work', 'What to do': 'Write' }],
@@ -57,7 +58,7 @@ const srv = http.createServer((q, r) => {
     const screens = await p.$$eval('section.screen', (s) => s.map((x) => x.id));
     if (scheme === 'light' && part === 'morning') { // B-090: tonight's dinner shows on Today, without the sheet's recipe codes
       const hero = await p.$eval('#today-hero', (h) => h.textContent).catch(() => '');
-      if (!/Dinner tonight: Meatballs \+ rice/.test(hero) || /RC-\d/.test(hero)) { out['b090-dinner'] = { impact: 'test', help: "Today's hero should say 'Dinner tonight: Meatballs + rice' with no RC- codes", where: { today: 1 } }; }
+      if (!/Dinner tonight: Meatballs \+ rice/.test(hero) || /RC-\d/.test(hero) || !/Neko: .*dinner ours \(Meatballs\)/.test(hero)) { out['b090-dinner'] = { impact: 'test', help: "Today's hero should say 'Dinner tonight: Meatballs + rice' with no RC- codes", where: { today: 1 } }; }
     }
     for (const s of screens) {
       await p.evaluate((id) => { location.hash = id; }, s);

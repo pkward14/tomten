@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '85'; // bump with version.txt on every release
+  const BUILD = '86'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -471,7 +471,9 @@
         lead ? blockActions(lead) : null,
         after.length ? el('ul', { class: 'list plan then' }, ...after.map((r, i) => el('li', null, el('span', { class: 't', text: r.Start }), el('span', { class: 'grow' }, el('span', { class: 'lbl', text: i ? 'Later' : 'Then' }), bName(r))))) : null,
         sched.length ? el('div', { class: 'prog', role: 'img', 'aria-label': pastN + ' of ' + sched.length + ' blocks done' }, ...sched.map((r, i) => el('i', { class: i < pastN ? 'on' : null }))) : null,
-        dinnerText && !eaten.some((r) => /dinner/i.test(r.Meal || '')) ? el('p', { class: 'muted dinner' }, 'Dinner tonight: ' + dinnerText) : null].filter(Boolean));
+        dinnerText && !eaten.some((r) => /dinner/i.test(r.Meal || '')) ? el('p', { class: 'muted dinner' }, 'Dinner tonight: ' + dinnerText) : null,
+        /* RAGNAR (Neko's meals on Today, B-090) */ nekoLine(D), /* /RAGNAR */
+        null].filter(Boolean));
     }
 
     // the Your day card above carries now and next
@@ -534,6 +536,14 @@
   }
 
   /* RAGNAR (PK's own app only: build_owner_app.py strips this block, K-023 point 4) */
+  // Neko's meals on Today (Household 'Neko meals', written from the Weekly Dinner Picker page, B-090): the meals still ahead
+  function nekoLine(D) {
+    const n = (data.nekoMeals || []).find((r) => r.Date === D); if (!n) return null;
+    const h = new Date().getHours(), live = D === todayIso();
+    const parts = [['breakfast', n.Breakfast, 10], ['lunch', n.Lunch, 14], ['snack', n['PM snack'], 17], ['dinner', n.Dinner, 24]]
+      .filter((p) => p[1] && (!live || h < p[2])).map((p) => p[0] + ' ' + String(p[1]).replace(/^Our dinner \((.*)\)/i, 'ours ($1)'));
+    return parts.length ? el('p', { class: 'muted neko' }, 'Neko: ' + parts.join(' \u00b7 ')) : null;
+  }
   // Yeats on Home: what he's taking, what's coming up, what's being watched (Household Yeats tab)
   function renderYeats() {
     const card = $('home-yeats-card'); if (!card) return;
