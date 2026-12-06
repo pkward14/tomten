@@ -20,6 +20,10 @@ for name, text in (('style.css', css), ('app.js', js)):
 
 # tomten dev is PK's own build board (Ragnar only): owners never get its screen, switch button or code
 html = re.sub(r'\s*<!-- DEV .*?<!-- /DEV -->', '', html, flags=re.S)
+# PK's own Ragnar parts (his dog's care card): the owner build leaves them out (K-023 point 4: nothing of PK's alone in the kit)
+html = re.sub(r'\s*<!-- RAGNAR .*?<!-- /RAGNAR -->', '', html, flags=re.S)
+js = js.replace('/* RAGNAR */renderYeats();/* /RAGNAR */', '')
+js = re.sub(r'[ \t]*/\* RAGNAR .*?/\* /RAGNAR \*/\n?', '', js, flags=re.S)
 html = re.sub(r'\s*<button type="button" data-proj="dev"[^>]*>[^<]*</button>', '', html)
 html = re.sub(r'\s*<script src="devboard\.js[^"]*"></script>', '', html)
 html = re.sub(r'\s*<link rel="manifest"[^>]*>', '', html)
@@ -30,6 +34,7 @@ boot = '<script>window.LIFE_HOSTED = { key: __LIFE_KEY__, kit: ' + json.dumps(ki
 html = re.sub(r'<script src="app\.js[^"]*"></script>', lambda m: boot + '<script>\n' + js + '\n</script>', html)
 html = re.sub(r'\s*<a class="btn" href="coach/" id="coach-link">[^<]*</a>', '', html)
 assert 'devboard' not in html and 'data-proj="dev"' not in html
+assert not re.search(r'yeats|neko', html, re.I), 'PK-only words left in the owner app'
 assert '__LIFE_KEY__' in html and 'src="app.js' not in html and 'href="style.css' not in html
 (root / 'dist').mkdir(exist_ok=True)
 (root / 'dist' / 'tomten-owner-app.html').write_text(html)

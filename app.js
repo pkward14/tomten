@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '68'; // bump with version.txt on every release
+  const BUILD = '69'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -367,7 +367,7 @@
     const goalD = live ? goalToday : num(week['Calorie target']);
     const restDay = /rest/i.test(week['Plan day'] || session);
 
-    // big things: fixed commitments and one-offs, not the routine (meals, admin, book, mornings with Neko, driving)
+    // big things: fixed commitments and one-offs, not the routine (meals, family time, admin, book, driving)
     const ROUTINE = /^(family|food|admin|book|travel)$/i;
     const bigBlocks = sched.filter((r) => !ROUTINE.test((r.Kind || '').trim()) && !(/workout/i.test(r.Kind || '') && /walk|rest/i.test(r.Block)));
 
@@ -470,6 +470,7 @@
       'No plan yet.');
   }
 
+  /* RAGNAR (PK's own app only: build_owner_app.py strips this block, K-023 point 4) */
   // Yeats on Home: what he's taking, what's coming up, what's being watched (Household Yeats tab)
   function renderYeats() {
     const card = $('home-yeats-card'); if (!card) return;
@@ -499,6 +500,7 @@
       group('Taking', meds.map((r) => line(r, /buy/i.test(r.Status) ? r.Status : '', 'warn'))),
       group('Watching', issues.map((r) => line(r, /surgery|active/i.test(r.Status || '') ? r.Status : '', 'warn')))));
   }
+  /* /RAGNAR */
 
   // Pantry on Home: what's running low first, then what's coming, then what's in stock
   function renderPantry() {
@@ -575,7 +577,7 @@
     fill('claude-todos', mineC.map((r) => el('li', null, el('span', { class: 'grow' }, ...titled('c:' + (r.ID || r.Item), r.Item, r['Next step'])), el('span', { class: 'pill', text: r.Status }))));
     fill('home-waiting', waiting.map((r) => el('li', null, el('span', { class: 'grow' }, ...titled('w:' + (r.ID || r.Item), r.Item, r['Next step'])), el('span', { class: 'pill', text: r.Status }))), 'Nothing.');
     fill('home-projects', live.map((p) => el('li', null, el('span', { class: 'grow' }, ...titled('p:' + (p.ID || p.Project), String(p.Project).replace(/\s*\(.*?\)/g, ''), [p['Stuck on'] && p.Status !== 'Parked' ? 'Stuck on: ' + p['Stuck on'] : '', p['Unblock it'] && p.Status !== 'Parked' ? 'Next: ' + p['Unblock it'] : p['Next step'] || ''].filter(Boolean).join('\n'))), el('span', { class: 'pill' + (p['Stuck on'] && p.Status !== 'Parked' ? ' warn' : ''), text: p['Stuck on'] && p.Status !== 'Parked' ? 'Stuck' : p.Status }))), 'None.');
-    renderPantry(); renderYeats();
+    renderPantry(); /* RAGNAR */renderYeats();/* /RAGNAR */
   }
 
   const kpi = (label, value, sub, cls) => el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('div', { class: 'k', text: label }), el('div', { class: 'v', text: value }), sub ? el('div', { class: 'sub', text: sub }) : null);
