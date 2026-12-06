@@ -21,7 +21,19 @@ bad = [f'{k} is {x}, version.txt is {v}' for k, x in got.items() if x != v]
 kb = re.search(r"const KIT_APP_BUILD = '?(\d+)'?", gs).group(1); lb = str(latest['app_build'])
 if kb != lb: bad.append(f'latest.json app_build is {lb}, kit KIT_APP_BUILD is {kb}')
 elif int(kb) > int(v): bad.append(f'kit KIT_APP_BUILD {kb} is ahead of version.txt {v}')
-elif kb != v: print(f'WARN: kit embeds app build {kb}, app is {v}: fine if builds {int(kb) + 1}-{v} changed only devboard.js; otherwise cut a kit release')
+elif kb != v:
+  # Night Shift, Dec 5 (K-102): don't assume the trailing builds were dev-board only; prove it. Build the owner edition
+  # from this repo the same way build_owner_app.py does and compare it with the APP_HTML the kit embeds, ignoring only
+  # the build number and the kit version written into it. Equal: the trailing builds changed nothing owners see.
+  import subprocess
+  m = re.search(r"\nconst APP_HTML = (\".*\");\n", gs)
+  subprocess.run([sys.executable, str(root / 'tools' / 'build_owner_app.py')], check=True, capture_output=True)
+  built = (root / 'dist' / 'tomten-owner-app.html').read_text()
+  norm = lambda h: re.sub(r"const BUILD = '\d+'", "const BUILD = ''", re.sub(r'kit: "[^"]*"', 'kit: ""', h))
+  if m and norm(json.loads(m.group(1))) == norm(built):
+    print(f'WARN: kit embeds app build {kb}, app is {v}: builds {int(kb) + 1}-{v} changed only the dev board (owner app compared, identical)')
+  else:
+    print(f'WARN: KIT BEHIND: kit embeds app build {kb}, app is {v}, and the owner app built from this repo differs from the embedded one: owners are missing builds {int(kb) + 1}-{v}; cut a kit release (K-102)')
 for tag in ('style.css', 'app.js'):
   a = re.search(tag.replace('.', r'\.') + r'\?v=(\d+)', idx); b = re.search(tag.replace('.', r'\.') + r'\?v=(\d+)', sw)
   if not a or not b or a.group(1) != b.group(1): bad.append(f'{tag} ?v tag differs between index.html and sw.js')
