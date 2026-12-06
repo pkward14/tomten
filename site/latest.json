@@ -1,9 +1,9 @@
 {
- "version": "1.4.10",
- "date": "2026-12-05",
- "app_build": 62,
+ "version": "1.4.11",
+ "date": "2026-12-06",
+ "app_build": 79,
  "changelog": "https://pkward14.github.io/tomten/site/changelog.html",
- "summary": "Update tomten always has a way through before the first signed update.",
- "update_url": "https://drive.google.com/uc?export=download&id=1TBKIF1nWg5_t2dGgZpo5oRy_NORQWya5",
- "update_sha256": "8fb938f9f2ba85490e563bd0f67af10ac388a863db01a5db521bee6d28835bf0"
+ "summary": "Talk to tomten, plan taps that answer at once, a timer budget line on System, and a new signing key kept inside Google (k3 retired).",
+ "update_url": "https://drive.google.com/uc?export=download&id=17GIo8FFlmosOZVX4jfWR97ytZAwGZx2J",
+ "update_sha256": "e8850698f6754b4a5803bbc356a41b7aacb6b8706c55d8ea1d93055116e981d4"
 }
