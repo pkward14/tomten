@@ -160,6 +160,12 @@ ok('K-081 Done sets Last done today and moves Next due on', /^ok \d{4}-\d{2}-\d{
 const wt = P.Tasks.v.filter((x) => /^PK-weighin-/.test(x[7]));
 ok('K-081 the dated to-do closes and the next one is added', wt.length === 2 && wt[0][4] === 'Done' && wt[1][7] === 'PK-weighin-' + rrow[3] && wt[1][4] === 'To do' && wt[1][3] === rrow[3], wt.map((x) => x[7] + ':' + x[4]).join(','));
 ok('K-081 today\'s plan block is marked done', /\(done: Weigh-in\)/.test(P.Schedule.v[P.Schedule.v.length - 1][2]), P.Schedule.v[P.Schedule.v.length - 1][2]);
+// K-023 point 5: a block naming two to-dos gets a mark for each as each closes (the admin block names up to three)
+P.Tasks.v.push(['Ask the vet about NexGard', 'Admin', 'PK', today, 'To do', '', 'Chat', 'A-vet-two', 'Private', 'You', ''], ['Pay the water bill', 'Admin', 'PK', today, 'To do', '', 'Chat', 'A-water-two', 'Private', 'You', '']);
+P.Schedule.v.push([today, '13:00', 'Admin: ask the vet about NexGard; pay the water bill']);
+E.write_(pk, { action: 'done', id: 'A-vet-two' }); E.write_(pk, { action: 'done', id: 'A-water-two' }); E.write_(pk, { action: 'done', id: 'A-water-two' });
+{ const blk = P.Schedule.v[P.Schedule.v.length - 1][2];
+  ok('K-023 a block naming two to-dos is marked for each, once', /\(done: Ask the vet about NexGard\)/.test(blk) && (blk.match(/\(done: Pay the water bill\)/g) || []).length === 1, blk); }
 ok('K-081 logged privately with before and after', P['Change log'].v.some((x) => x[2] === 'Rhythms' && /^Last done , next due /.test(x[7]) && x[9] === 'R-weighin'));
 ok('K-081 household key cannot tick a repeat', E.write_(sj, { action: 'rhythm', id: 'R-weighin' }) === 'bad request' && !('rhythms' in E.read_(sj)));
 // K-090: done early (before Next due) rolls past the one that was due; the dated to-do is never added twice
