@@ -44,6 +44,14 @@ if latest['version'] != kv: bad.append(f"latest.json version is {latest['version
 def _vt(x): return tuple(int(n) for n in str(x).split('.')[:3])
 if _vt(latest['version']) >= (1, 4, 0) and not (latest.get('update_url') and latest.get('update_sha256')):
   print(f"WARN: latest.json {latest['version']} has no update_url/update_sha256: owners on 1.4.0+ get the browser update until the first signed release")
+# K-023 (D-065 point 2): one rulebook plus an overlay. When the kit engine sits in a tomten-kit checkout, every core file
+# copied into a personal skill (ragnar-ops references/routines.md) must match its kit source byte for byte.
+import subprocess
+_mf = pathlib.Path(sys.argv[2]).resolve().parents[3] / 'tools' / 'manifest.py' if len(pathlib.Path(sys.argv[2]).resolve().parents) > 3 else None
+if _mf and _mf.exists():
+  _r = subprocess.run([sys.executable, str(_mf), 'core'], cwd=str(_mf.parents[1]), capture_output=True, text=True)
+  if _r.returncode != 0 or 'CORE FAIL' in _r.stdout: bad.append('core copies differ from the kit: ' + ' '.join(_r.stdout.split()[2:])[:300])
+  else: print('core: every core copy matches the kit')
 print('\n'.join(bad) if bad else '')
 print(('CANARY FAIL: ' if bad else 'CANARY OK: ') + f'app build {v}, kit {kv}')
 sys.exit(1 if bad else 0)
