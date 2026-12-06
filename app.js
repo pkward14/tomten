@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '70'; // bump with version.txt on every release
+  const BUILD = '71'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -100,6 +100,7 @@
         if (j.error) throw new Error(j.error);
         data = j; last = Date.now(); store.set('life.cache', JSON.stringify(j));
         if (pendingDone.size) (data.admin || []).forEach((r) => { if (pendingDone.has(r.ID)) r.Status = 'Done'; }); // a tick still on its way stays ticked (B-093)
+        if (pendingPantry.size) (data.pantry || []).forEach((r) => { if (pendingPantry.has(r.Item)) r.Status = pendingPantry.get(r.Item); });
         markSeen(j);
         loadFeeds();
         $('banner').hidden = !installHint;
@@ -142,6 +143,7 @@
   // B-093: a done tap answers at once. The row shows Done before the engine replies; the call goes in the background,
   // and a refusal puts the row back with one plain line. IDs still on their way stay Done across a refresh.
   const pendingDone = new Set();
+  const pendingPantry = new Map(); // pantry item -> the status a tap set, until the engine answers
   function doneNow(r, repaint, before) {
     const was = r.Status; pendingDone.add(r.ID); r.Status = 'Done'; repaint();
     post({ action: 'done', id: r.ID })
@@ -527,9 +529,12 @@
     $('home-pantry-note').textContent = reorder ? 'Next order ' + nice(reorder.Date) : '';
     // K-080: tap an In-stock chip twice to mark it Low; Low items get Out. Shown only when the engine offers it.
     const canP = (data.can || []).includes('pantry');
-    const mark = async (btn, r, to, reset) => { btn.disabled = true;
-      try { await post({ action: 'pantry', item: r.Item, to }); r.Status = to; renderPantry(); load(true); }
-      catch (e) { btn.disabled = false; reset(); alertBanner('That didn’t save: ' + e.message); } };
+    const mark = (btn, r, to, reset) => { btn.disabled = true; // B-093: shown at once, sent in the background, put back on a refusal
+      const was = r.Status; pendingPantry.set(r.Item, to); r.Status = to; renderPantry();
+      post({ action: 'pantry', item: r.Item, to })
+        .then(() => { pendingPantry.delete(r.Item); load(true); })
+        .catch((e) => { pendingPantry.delete(r.Item); r.Status = was; btn.disabled = false; reset(); renderPantry();
+          alertBanner('That didn’t save, so ' + short(r.Item) + ' is back to ' + (was || 'its last status') + ': ' + String(e.message || e).replace(/^refused:\s*/, '')); }); };
     const outBtn = (r) => { if (!canP || r.Status !== 'Low') return null; const b = el('button', { class: 'btn small ghost', type: 'button', text: 'Out', 'aria-label': 'Out of ' + short(r.Item) });
       b.addEventListener('click', () => mark(b, r, 'Out', () => {})); return b; };
     const group = (label, rows, cls) => rows.length ? [el('p', { class: 'kick pantry-k', text: label }), el('ul', { class: 'list' }, ...rows.map((r) =>

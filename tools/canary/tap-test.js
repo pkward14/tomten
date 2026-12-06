@@ -1,4 +1,4 @@
-// tomten canary (B-093): the app answers a done tap before the engine does. Loads the app with made-up data, ticks a
+// tomten canary (B-093): the app answers a done or pantry tap before the engine does. Loads the app with made-up data, ticks a
 // to-do whose POST takes 2 s and checks the row leaves the list at once; then ticks one the engine refuses and checks
 // the row comes back with one plain line. Usage: node tap-test.js [repo root]. Needs Playwright with Chromium.
 const { chromium } = require('playwright');
@@ -7,7 +7,7 @@ const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
 const today = new Date().toISOString().slice(0, 10);
 const todo = (Item, ID) => ({ Item, Category: 'To-do', For: 'Alex', Due: today, Status: 'Needs action', 'Next step': 'x', ID, Visibility: 'Household', 'Who does it': 'You' });
 const sample = { at: today + 'T10:00:00', today, me: { who: 'Alex', code: 'AB', scope: 'all', label: 'Alex phone' },
-  admin: [todo('Book the plumber', 'H-plumber'), todo('Return the drill', 'H-drill')], projects: [], meals: [], pantry: [], balances: [], schedule: [],
+  admin: [todo('Book the plumber', 'H-plumber'), todo('Return the drill', 'H-drill')], projects: [], meals: [], pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'Low' }], balances: [], schedule: [],
   subscriptions: [], monthly: [], transactions: [], week: [], todayPlan: [], food: [], sessions: [], sources: [], runs: [], health: [], friction: [],
   releases: [], backlog: [], lists: [], members: [], can: ['pantry', 'undo'] };
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.txt': 'text/plain', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -25,8 +25,9 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
     const q = rt.request();
     if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) });
     const body = JSON.parse(q.postData() || '{}');
-    if (body.action !== 'done') return rt.fulfill({ body: 'ok' });
+    if (body.action !== 'done' && body.action !== 'pantry') return rt.fulfill({ body: 'ok' });
     await new Promise((res) => setTimeout(res, 2000));
+    if (body.action === 'pantry') { if (body.item === 'Oats') return rt.fulfill({ body: 'refused: Pantry is held by Chat: groceries (until 11:00)' }); sample.pantry.find((r) => r.Item === body.item).Status = body.to; return rt.fulfill({ body: 'ok' }); }
     if (body.id === 'H-drill') return rt.fulfill({ body: 'refused: H-drill is held by Chat: tidy (until 11:00)' });
     sample.admin.find((r) => r.ID === body.id).Status = 'Done';
     return rt.fulfill({ body: 'ok' });
@@ -49,6 +50,19 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
   await p.waitForTimeout(2600);
   const banner = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
   ok('a refusal puts the row back with one plain line naming it', (await count('Done: Return the drill')) > 0 && /back on your list/.test(banner) && /Return the drill/.test(banner) && /held by Chat: tidy/.test(banner) && !/refused:/.test(banner), banner);
+  const outs = (label) => p.$$eval('button', (bs, l) => bs.filter((x) => x.getAttribute('aria-label') === l && x.offsetParent !== null).length, label);
+  await p.evaluate(() => { const t = document.querySelector('#tabs button[data-go="home"]'); if (t) t.click(); }); await p.waitForTimeout(300);
+  if (await outs('Out of Milk')) {
+    await p.click('button[aria-label="Out of Milk"] >> visible=true'); await p.waitForTimeout(250);
+    ok('a pantry Out tap shows at once, before the engine answers', await outs('Out of Milk') === 0);
+    await p.waitForTimeout(2600);
+    ok('after the engine says ok the pantry row stays Out', await outs('Out of Milk') === 0);
+    await p.click('button[aria-label="Out of Oats"] >> visible=true'); await p.waitForTimeout(250);
+    ok('a second pantry tap also shows at once', await outs('Out of Oats') === 0);
+    await p.waitForTimeout(2600);
+    const ban2 = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
+    ok('a refused pantry tap goes back with one plain line', (await outs('Out of Oats')) > 0 && /Oats is back to Low/.test(ban2) && !/refused:/.test(ban2), ban2);
+  } else ok('the pantry Out button shows (engine offers pantry)', false, 'no Out of Milk button on Home');
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
