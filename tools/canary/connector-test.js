@@ -328,6 +328,11 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
     ok('Inbox runs the app\'s pantry tap by the same Body', got[1][9] === 'Done' && H.Pantry.v.find((x) => x[0] === 'Eggs')[1] === 'Low', got[1][10]);
     ok('Inbox read: an unknown column is refused, named', got[2][9] === 'Refused' && /unknown columns/.test(got[2][10]) && /Nope/.test(got[2][10]), got[2][10]);
     ok('Inbox: rows queued ahead of the clock are applied, and the writer is named in a Bug row (once per 6 hours: the cache here forgets, ragnar-test --kit checks that)', got[3][9] === 'Done' && got[4][9] === 'Done' && bugs.length >= 1 && bugs.every((b) => /Fast clock chat/.test(b[3])), JSON.stringify(bugs));
+    if (/\^now\$/.test(src)) { // B-061 guard: Queued at 'now' is stamped by the engine's own clock, never ahead of it
+      const n1 = ib.length; ib.push(['now', 'Slow clock run', 'read', 'Household', 'Pantry', 'P-milk', '', '', '', '', '', '']);
+      const b0 = books.SYS.Friction.v.length, out3 = E.inbox(), q = ib[n1];
+      ok('Inbox: Queued at \'now\' is stamped with the engine clock and applied, with no ahead-of-clock Bug', q[9] === 'Done' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(q[0])) && String(q[0]) === String(q[11]) && books.SYS.Friction.v.length === b0, out3 + ' | ' + JSON.stringify(q));
+    } else console.log('SKIP | Inbox Queued at now (this engine does not have it yet)');
     if (hadF) books.SYS.Friction = hadF; else delete books.SYS.Friction;
   } else console.log('SKIP | Inbox parity with Ragnar (this engine does not have it yet)');
 }
