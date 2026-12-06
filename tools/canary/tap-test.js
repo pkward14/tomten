@@ -75,6 +75,18 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
     const ban3 = await p.$eval('#banner', (x) => (x.hidden ? '' : x.textContent));
     ok('a refused capture comes back into the box with one plain line', mid === '' && await box() === 'please refuse me' && /back in the box: the engine is busy/.test(ban3), mid + ' | ' + (await box()) + ' | ' + ban3);
   } else ok('the capture box shows', false);
+  { // on open: the stored copy paints at once and the line says how old it is while the read is on its way
+    const c2 = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await c2.addInitScript((c) => { try { localStorage.setItem('life.cache', c); } catch (_) {} }, JSON.stringify(Object.assign({}, sample, { at: today + 'T07:05:00' })));
+    await c2.route('https://backend.example/**', async (rt) => { await new Promise((res) => setTimeout(res, 3000)); rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }); });
+    await c2.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p2 = await c2.newPage();
+    await p2.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p2.waitForTimeout(600);
+    const fresh = await p2.$eval('#fresh', (x) => x.textContent), rows = await p2.$$eval('button.tick', (bs) => bs.length);
+    ok('on open the stored copy is on screen at once, and the line says how old it is while the read is on its way', rows > 0 && /^Updating… showing 7:05/.test(fresh), fresh + ' | ticks ' + rows);
+    await c2.close();
+  }
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

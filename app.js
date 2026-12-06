@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '72'; // bump with version.txt on every release
+  const BUILD = '73'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -87,7 +87,8 @@
     const { url, key } = conn();
     if (!url || !key) return showSetup();
     if (inflight) return inflight;
-    $('fresh').textContent = 'Updating…';
+    // B-093: on open the stored copy is already on screen; say how old it is while the fresh read is on its way
+    $('fresh').textContent = data && !last ? 'Updating… showing ' + (data.today && data.today !== iso(new Date()) ? nice(data.today) + ', ' : '') + stamp(data.at) : 'Updating…';
     inflight = (HOSTED ? rpc('lifeRead', key)
       : fetch(url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key) + '&api=1', { cache: 'no-store' }).then((r) => r.json()))
       .then((j) => {
