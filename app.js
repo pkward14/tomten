@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '69'; // bump with version.txt on every release
+  const BUILD = '70'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -99,6 +99,7 @@
         store.del('life.denied');
         if (j.error) throw new Error(j.error);
         data = j; last = Date.now(); store.set('life.cache', JSON.stringify(j));
+        if (pendingDone.size) (data.admin || []).forEach((r) => { if (pendingDone.has(r.ID)) r.Status = 'Done'; }); // a tick still on its way stays ticked (B-093)
         markSeen(j);
         loadFeeds();
         $('banner').hidden = !installHint;
@@ -137,6 +138,16 @@
   function markSeen(j) {
     const d = j && j.today; if (!d || !(j.can || []).includes('seen') || store.get('tomten.seen') === d) return;
     post({ action: 'seen' }).then(() => store.set('tomten.seen', d)).catch(() => {});
+  }
+  // B-093: a done tap answers at once. The row shows Done before the engine replies; the call goes in the background,
+  // and a refusal puts the row back with one plain line. IDs still on their way stay Done across a refresh.
+  const pendingDone = new Set();
+  function doneNow(r, repaint, before) {
+    const was = r.Status; pendingDone.add(r.ID); r.Status = 'Done'; repaint();
+    post({ action: 'done', id: r.ID })
+      .then(() => { pendingDone.delete(r.ID); load(true); })
+      .catch((e) => { pendingDone.delete(r.ID); r.Status = was; repaint(); if (before) before();
+        alertBanner('That didn’t save, so “' + clip(String(r.Item || r.ID), 60) + '” is back on your list: ' + String(e.message || e).replace(/^refused:\s*/, '')); });
   }
   async function post(body) {
     const { url, key } = conn();
@@ -281,8 +292,7 @@
         return;
       }
       tick.disabled = true;
-      try { await post({ action: 'done', id: r.ID }); r.Status = 'Done'; render(); load(true); }
-      catch (e) { tick.disabled = false; alertBanner('That didn’t save: ' + e.message); }
+      doneNow(r, render, () => { tick.disabled = false; });
     });
     if (weighTodo) tick.setAttribute('aria-label', 'Enter weight: ' + r.Item);
     // who does it: Claude can do it, Claude can start it (you finish), or only you
@@ -938,9 +948,7 @@
     const q = 'https://claude.ai/new?q=' + encodeURIComponent('Do everything you can on this yourself, then walk me through only what is left for me, one step at a time: ' + t.Item + (t.ID ? ' (' + t.ID + ')' : '') + '.');
     const main = el('a', { class: 'btn small', href: url || q, target: '_blank', rel: 'noopener', text: url ? 'Open' : 'Do it now' });
     const done = el('button', { class: 'btn small ghost', type: 'button', text: 'Done', 'aria-label': 'Mark done: ' + t.Item });
-    done.addEventListener('click', async () => { done.disabled = true; done.textContent = 'Saving…';
-      try { await post({ action: 'done', id: t.ID }); t.Status = 'Done'; load(true); }
-      catch (e) { done.disabled = false; done.textContent = 'Done'; alertBanner('That didn’t save: ' + e.message); } });
+    done.addEventListener('click', () => { done.disabled = true; doneNow(t, render, () => { done.disabled = false; }); });
     return el('li', { class: 'need' }, el('span', { class: 'grow' }, clip(t.Item, 90), first ? el('span', { class: 'sub', text: first }) : null, el('span', { class: 'acts' }, main, t.ID ? done : null))); };
   function renderSystem() {
     const src = (data.sources || []).filter((r) => r['Source ID']);
