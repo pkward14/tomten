@@ -167,6 +167,11 @@ if (/LOG_KINDS_/.test(src)) { // B-094: one call per input, and the table that s
   const oat = H.Pantry.v.find((x) => x[0] === 'Oat milk');
   ok('log groceries: a known item goes In stock by name (no second row), a new one gets a row with an ID, duplicates and blanks skipped, one Change log row each', r.ok && r.ripple === 'RP-03' && r.updated.join() === 'Eggs' && r.added.join() === 'Oat milk' && r.skipped.length === 2 && H.Pantry.v[eggs][1] === 'In stock' && H.Pantry.v.length === pn + 1 && oat && oat[1] === 'In stock' && oat[2] === 'P-oat-milk' && logCount() === lg0 + 2 && lastLog(H).Run === 'Connector' && r.left.length === 3, JSON.stringify(r) + JSON.stringify(oat));
   ok('log groceries: no items, or too many, is refused and nothing changes', /items/.test(call(CONN, { tool: 'log', kind: 'groceries' }).error) && /items/.test(call(CONN, { tool: 'log', kind: 'groceries', items: new Array(61).fill('x') }).error) && H.Pantry.v.length === pn + 1);
+  books.SYS.Speed = new Sheet('Speed', [['Logged at', 'Device', 'Kind', 'Ms', 'Copy age (s)']]);
+  call(CONN, { tool: 'log', kind: 'pantry', item: 'Eggs', to: 'low' }); call(CONN, { tool: 'log', kind: 'pantry', item: 'Caviar', to: 'low' });
+  const spd = books.SYS.Speed.v;
+  ok('log: each input that lands is timed on Speed (Kind log, the key\'s label); a refused one is not', spd.length === 2 && spd[1][1] === 'ChatGPT' && spd[1][2] === 'log' && Number(spd[1][3]) >= 0, JSON.stringify(spd));
+  delete books.SYS.Speed;
   const dr = vm.runInContext('drift_()', ctx);
   ok('drift: a log kind whose Ripples row is missing fails the drift check; one that is there does not', dr.fails.some((f) => /log kind todo: the Ripples tab has no RP-05/.test(f)) && !dr.fails.some((f) => /log kind done/.test(f)), JSON.stringify(dr.fails));
   const keepPkg = ctx.PACKAGE, seenWho = [];
