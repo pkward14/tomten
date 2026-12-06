@@ -385,6 +385,13 @@ if (E.PKG_) { // K-023 the swap: a personal package (PK's Ragnar first) adds rea
     ok('Package: its upkeep steps run after the kit\'s; a broken one is one Friction Bug, not a stopped tick', calls.indexOf('upkeep') !== -1 && /^ok/.test(out) && F.length === 2 && F[1][1] === 'Bug' && F[1][4] === 'broken step' && /package step broke/.test(F[1][3]), out + ' ' + JSON.stringify(F[1]));
     SW.v.length = keepSW; delete books.SYS.Friction; delete books.SYS.Runs;
   } else res.push(['SKIP', 'Package upkeep (this engine has no upkeep)', '']);
+  // onDone runs after the kit's own Done ripples; a broken one is a Bug row, never a failed tap
+  const seen = []; ctx.PACKAGE = { onDone: [(tab, row, m, priv, id) => seen.push(tab + ':' + id + ':' + row.Item), () => { throw new Error('onDone broke'); }] };
+  books.SYS.Friction = new Sheet('Friction', [['Logged at', 'Kind', 'Surface', 'What happened', 'Feature', 'Minutes lost (est.)', 'Source', 'Backlog ID']]);
+  E.write_(pk, { action: 'todo', text: 'Feed the fish', now: true }); const fid = HH.Admin.v[HH.Admin.v.length - 1][7];
+  const dr = E.write_(pk, { action: 'done', id: fid });
+  ok('Package: onDone sees the closed row; a broken step is one Bug row and the tap still says ok', dr === 'ok' && seen[0] === 'Admin:' + fid + ':Feed the fish' && books.SYS.Friction.v.length === 2 && /onDone broke/.test(books.SYS.Friction.v[1][3]), dr + ' ' + seen.join());
+  delete books.SYS.Friction;
   delete ctx.PACKAGE; delete HH.Yeats; delete PV.Book;
 } else res.push(['SKIP', 'Personal package hooks (this engine does not have them yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
