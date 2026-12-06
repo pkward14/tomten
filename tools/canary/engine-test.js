@@ -24,7 +24,8 @@ Sheet.prototype = {
     };
   },
   appendRow(row) { this.v.push(row); },
-  setFrozenRows() {}, getMaxColumns() { return 26; }, insertColumnsAfter() {}
+  setFrozenRows() {}, getMaxColumns() { return 26; }, insertColumnsAfter() {},
+  getLastRow() { return this.v.length; }, getName() { return this.name; }
 };
 const ADMIN_HEAD = ['Item', 'Category', 'For', 'Due', 'Status', 'Next step', 'Source', 'ID', 'Visibility', 'Who does it', 'Waiting on'];
 const LOG_HEAD = ['Logged at', 'Run', 'Tab', 'Item', 'What changed', 'Attention', 'Source', 'Before', 'After', 'Row ID'];
@@ -39,7 +40,7 @@ const books = {
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 books.SYS.Keys.v.push([sha('aaaaaaaaaaaaaaaa'), 'PK', 'PK', 'all', 'PK phone', 'Active', '']);
 books.SYS.Keys.v.push([sha('bbbbbbbbbbbbbbbb'), 'Sarah', 'SJ', 'household', 'Sarah phone', 'Active', '']);
-const ss = (id) => ({ getId: () => id, getSpreadsheetTimeZone: () => 'UTC', getSheetByName: (n) => (books[id] || {})[n] || null, insertSheet: (n) => { books[id][n] = new Sheet(n, [[]]); return books[id][n]; } });
+const ss = (id) => ({ getId: () => id, getSheets: () => Object.values(books[id] || {}), getSpreadsheetTimeZone: () => 'UTC', getSheetByName: (n) => (books[id] || {})[n] || null, insertSheet: (n) => { books[id][n] = new Sheet(n, [[]]); return books[id][n]; } });
 const CACHE_PUTS = [], LOGS = [];
 const ctx = {
   console, Date, JSON, Math, Set, Object, String, Number, Array, RegExp, BigInt, Error,
@@ -59,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -307,6 +308,21 @@ if (E.drift) { // K-023 section 2: the daily drift check (Ragnar's rgDrift, B-05
   ok('K-023 drift: the daily run waits for 9 PM and never runs on an unreadable clock', E.driftDaily_() === '', 'ran');
   books.SYS.Schema = keepS; delete books.SYS.Checks; delete books.SYS.Friction;
 } else res.push(['SKIP', 'K-023 drift check (this engine does not have it yet)', '']);
+if (E.sizes) { // K-023 section 2: the daily data size count (Ragnar's rgSizes, B-068)
+  const none = E.sizes();
+  books.SYS.Health = new Sheet('Health', [['Date', 'Indicator', 'Value', 'Target', 'Signal', 'Note']]);
+  const PV = books.PRIVATE_ID_xxxxxxxxxxxxxx, keepT = PV.Tasks.v.length;
+  PV.Tasks.v.push(['', '', '', '', '', '', '', '', '', '', ''], ['', '', '', '', '', '', '', '', '', '', '']); // a formula's blank results
+  const want = PV.Tasks.v.slice(1).filter((r) => r.some((x) => String(x) !== '')).length;
+  const r = E.sizes(), Hv = books.SYS.Health.v, row = Hv.find((x) => x[1] === 'Data size: Private') || [];
+  ok('K-023 sizes: one Health row per workbook the Schema tab names', /^ok /.test(r) && ['System', 'Household', 'Private'].every((n) => Hv.some((x) => x[1] === 'Data size: ' + n && x[0] === today)), r);
+  const tasksPart = (String(row[5]).match(/Tasks (\d+)/) || [])[1];
+  ok('K-023 sizes: blank rows (a formula\'s empty results) are not counted', tasksPart === undefined || Number(tasksPart) === want, row[5]);
+  ok('K-023 sizes: the note gives tabs, cells against 10 million and the longest cell', /rows in \d+ tabs; \d+ cells allocated of 10,000,000; longest cell \d+ characters/.test(row[5]), row[5]);
+  ok('K-023 sizes: no Health tab means nothing written and no error', none === 'no Health tab', none);
+  ok('K-023 sizes: the daily run waits for 9 PM and for the upkeep after the drift check', E.sizesDaily_(false) === '' && E.sizesDaily_(true) === '');
+  PV.Tasks.v.length = keepT; delete books.SYS.Health;
+} else res.push(['SKIP', 'K-023 data size count (this engine does not have it yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
 res.forEach((x) => console.log(x.join(' | ')));
 // Known open bugs, expected to fail until their Backlog row is decided. Anything else failing fails the canary.
