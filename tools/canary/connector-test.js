@@ -425,6 +425,13 @@ if (/function heldBy_\(/.test(src)) {
   books.SYS.Live.v[1][2] = 'P-milk'; books.SYS.Live.v[1][0] = 'Chat: PK (phone)';
   h = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { Status: was } });
   ok('Row holds: the holder\'s own writes go through (Who compared without Manual:/Chat: and brackets)', h.ok && pm() === was && was !== 'Gone', JSON.stringify(h));
+  if (/b\.as \|\|/.test(src)) { // a staff member names itself with 'as' to write the rows it holds through the door
+    books.SYS.Live.v[1][0] = 'Night Shift'; books.SYS.Live.v[1][2] = 'P-milk';
+    const h1 = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { Status: 'Low' } });
+    const h2 = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { Status: 'Low' }, as: 'Night Shift' });
+    ok('Row holds: a door caller that names itself as the holder ("as") writes its own row; without it, it is held', h1.error === 'held' && h2.ok && pm() === 'Low', JSON.stringify([h1, h2]));
+    H.Pantry.v.find((x) => x[2] === 'P-milk')[1] = was;
+  }
   delete books.SYS.Live;
 } else console.log('SKIP | Row holds (this engine does not have them yet)');
 const fails = res.filter((x) => x[0] === 'FAIL');
