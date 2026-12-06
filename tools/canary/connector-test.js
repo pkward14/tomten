@@ -313,6 +313,23 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
     ctx.ScriptApp.TRIGGERS.length = 0; E.installInbox(); E.installInbox();
     ok('installInbox makes exactly one trigger, however often it runs', ctx.ScriptApp.TRIGGERS.join() === 'inbox');
   }
+  if (E.inbox && /function clockBug_\(/.test(src)) { // K-023 the swap: what Ragnar's Inbox did that the kit's now does too
+    const hadF = books.SYS.Friction; books.SYS.Friction = new Sheet('Friction', [['Logged at', 'Kind', 'Surface', 'What happened', 'Feature', 'Minutes lost (est.)', 'Source', 'Backlog ID']]);
+    H.Admin.v.push(['Sign the lease', 'To-do', 'PK', '', 'Needs action', '', '', 'H-lease', 'Household', 'You', ''], ['Move the boxes', 'To-do', 'PK', '', 'Waiting', '', '', 'H-boxes', 'Household', 'You', 'H-lease']);
+    P.Schedule.v.push([today, '12:00', 'Sign the lease at the office']);
+    const n0 = ib.length;
+    ib.push(['2026-12-05 11:02', 'Claude', 'write', 'Household', 'Admin', 'H-lease', '{"Status":"Done"}', '', '', '', '', ''],
+      ['2026-12-05 11:03', 'Claude', 'pantry', '', '', '', '', '{"item":"Eggs","to":"low"}', '', '', '', ''],
+      ['2026-12-05 11:04', 'Claude', 'read', 'Household', 'Pantry', 'P-milk', '["Status","Nope"]', '', '', '', '', ''],
+      ['2099-01-01 00:00', 'Fast clock chat', 'read', 'Household', 'Pantry', 'P-milk', '', '', '', '', '', ''],
+      ['2099-01-01 00:01', 'Fast clock chat', 'read', 'Household', 'Pantry', 'P-milk', '', '', '', '', '', '']);
+    const out2 = E.inbox(), got = ib.slice(n0), bugs = books.SYS.Friction.v.slice(1).filter((r) => r[1] === 'Bug');
+    ok('Inbox write of Status Done: the plan block is marked and the row waiting on it unblocked', got[0][9] === 'Done' && /\(done: Sign the lease\)/.test(P.Schedule.v[P.Schedule.v.length - 1][2]) && H.Admin.v.find((r) => r[7] === 'H-boxes')[4] === 'Needs action', out2 + ' | ' + got[0][10]);
+    ok('Inbox runs the app\'s pantry tap by the same Body', got[1][9] === 'Done' && H.Pantry.v.find((x) => x[0] === 'Eggs')[1] === 'Low', got[1][10]);
+    ok('Inbox read: an unknown column is refused, named', got[2][9] === 'Refused' && /unknown columns/.test(got[2][10]) && /Nope/.test(got[2][10]), got[2][10]);
+    ok('Inbox: rows queued ahead of the clock are applied, and the writer is named in a Bug row (once per 6 hours: the cache here forgets, ragnar-test --kit checks that)', got[3][9] === 'Done' && got[4][9] === 'Done' && bugs.length >= 1 && bugs.every((b) => /Fast clock chat/.test(b[3])), JSON.stringify(bugs));
+    if (hadF) books.SYS.Friction = hadF; else delete books.SYS.Friction;
+  } else console.log('SKIP | Inbox parity with Ragnar (this engine does not have it yet)');
 }
 
 const fails = res.filter((x) => x[0] === 'FAIL');
