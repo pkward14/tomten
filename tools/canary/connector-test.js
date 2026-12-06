@@ -316,6 +316,16 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
 }
 
 const fails = res.filter((x) => x[0] === 'FAIL');
+// K-023 the swap: a personal package's beforeAppend fills only blank columns the tab has, never the ID or over the writer's value.
+if (HAS_APPEND && /function pkgBeforeAppend_\(/.test(src)) {
+  books.SYS.Releases = new Sheet('Rel', [['Release ID', 'Date', 'What changed', 'Result', 'Landed on'], ['R-001', '2026-12-01', 'Old', '', '']]);
+  if (!books.SYS.Schema.v.some((r) => r[3] === 'Releases')) books.SYS.Schema.v.push(['t8', 'System', '', 'Releases', 'Log', 'Release ID | Date | What changed | Result | Landed on', '']);
+  ctx.PACKAGE = { beforeAppend: [(wb, tab) => (tab === 'Releases' ? { 'Landed on': '2026-12-06', 'Release ID': 'R-999', Nope: 'x' } : null), () => { throw new Error('beforeAppend broke'); }] };
+  const a1 = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': 'y' } });
+  const a2 = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': 'z', 'Landed on': '2026-01-01' } }), RV = books.SYS.Releases.v;
+  ok('package beforeAppend: fills a blank column, never the ID or an unknown column, never over the writer\'s value; a broken one does not stop the append', a1.ok && a1.id === 'R-002' && RV[2][4] === '2026-12-06' && RV[2].length === 5 && a2.ok && RV[3][4] === '2026-01-01', JSON.stringify([a1, a2, RV.slice(2)]));
+  delete ctx.PACKAGE;
+} else res.push(['SKIP', 'package beforeAppend (this engine has no hook yet)', '']);
 res.forEach((x) => console.log(x.join(' | ')));
 console.log((fails.length ? 'CANARY FAIL: ' : 'CANARY OK: ') + (res.length - fails.length) + ' passed, ' + fails.length + ' failed' + (BOUND ? ' (bound mode)' : ''));
 process.exit(fails.length ? 1 : 0);

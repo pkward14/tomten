@@ -255,6 +255,10 @@ if (/READ_CACHE_SECONDS/.test(src)) {
     ok('K-023 a to-do closed over 7 days ago is left out of the read', ids.indexOf('H-old') === -1, ids.join(','));
     ok('K-023 a closed to-do with no date, or closed today, stays in the read', ids.indexOf('H-nodate') !== -1 && ids.indexOf('H-today') !== -1 && ids.indexOf('H-paperwork') !== -1, ids.join(','));
     ok('K-023 the sheet itself keeps the full text and the old row', books.SYS.Backlog.v[1][2].length === 2000 && T.v.some((r) => r[7] === 'H-old'));
+    books.SYS['Backlog archive'] = new Sheet('Backlog archive', [['Backlog ID', 'Idea', 'Notes'], ['K-001', 'Closed long ago', '']]); store.clear();
+    const c2 = E.read_(pkm), c3 = E.read_(sjm), arc = (c2.backlog || []).filter((r) => r.archived);
+    ok('K-023 archived Backlog rows come back in the same list, marked archived, full-access only', arc.length === 1 && arc[0]['Backlog ID'] === 'K-001' && (c2.backlog || []).length === 2 && !('backlog' in c3), JSON.stringify(arc));
+    delete books.SYS['Backlog archive'];
     T.v = T.v.filter((r) => ['H-old', 'H-nodate', 'H-today'].indexOf(r[7]) === -1); delete books.SYS.Backlog; store.clear();
   }
   if (E.bug_) { // K-023 section 2: the engine's bug log (Ragnar's rgBug_)
