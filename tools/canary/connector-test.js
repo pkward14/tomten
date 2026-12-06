@@ -12,6 +12,7 @@ Sheet.prototype = {
   width() { return Math.max(...this.v.map((r) => r.length), 1); },
   getDataRange() { const s = this; return { getValues: () => s.v.map((r) => { const o = r.slice(); while (o.length < s.width()) o.push(''); return o; }), getDisplayValues: () => s.v.map((r) => r.map(String)) }; },
   getLastColumn() { return this.v[0].length; },
+  getLastRow() { return this.v.length; },
   getMaxRows() { return Math.max(this.v.length, 1000); },
   insertRowsAfter() {},
   getRange(r, c, nr = 1, nc = 1) {
@@ -74,7 +75,7 @@ const ctx = {
   ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }), TRIGGERS: [],
     getProjectTriggers() { return this.TRIGGERS.map((h) => ({ getHandlerFunction: () => h })); },
     deleteTrigger(t) { const i = this.TRIGGERS.indexOf(t.getHandlerFunction()); if (i !== -1) this.TRIGGERS.splice(i, 1); },
-    newTrigger(h) { const S = this; const b = { timeBased: () => b, everyHours: () => b, create: () => { S.TRIGGERS.push(h); } }; return b; } },
+    newTrigger(h) { const S = this; const b = { timeBased: () => b, everyHours: () => b, everyMinutes: () => b, create: () => { S.TRIGGERS.push(h); } }; return b; } },
   Logger: { log() {} },
   LockService: { getScriptLock: () => ({ waitLock() { ctx.__locks++; }, tryLock() { ctx.__locks++; return true; }, releaseLock() { ctx.__locks--; } }) },
   Session: { getScriptTimeZone: () => 'UTC', getEffectiveUser: () => ({ getEmail: () => 'x@y' }) },
@@ -88,7 +89,7 @@ const ctx = {
 };
 // The Schema in the test lists the two workbooks by ID, like an owner's after setup.
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { member_, lifeRead, doPost, doGet, write_, upkeep: typeof upkeep === "function" ? upkeep : null, installUpkeep: typeof installUpkeep === "function" ? installUpkeep : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { member_, lifeRead, doPost, doGet, write_, upkeep: typeof upkeep === "function" ? upkeep : null, installUpkeep: typeof installUpkeep === "function" ? installUpkeep : null, inbox: typeof inbox === "function" ? inbox : null, installInbox: typeof installInbox === "function" ? installInbox : null };', ctx);
 const E = ctx.__;
 const call = (k, body) => JSON.parse(E.doPost({ parameter: { api: 'connector', k: k }, postData: { contents: JSON.stringify(body) } }));
 const res = [];
@@ -161,7 +162,6 @@ if (HAS_APPEND) {
   books.SYS.Releases = new Sheet('Rel', [['Release ID', 'Date', 'What changed', 'Result', 'Landed on'], ['R-009', '2026-12-01', 'Old', '', ''], ['R-010', '2026-12-02', 'Newer', '', '']]);
   books.SYS.Backlog = new Sheet('BL', [['Backlog ID', 'Idea', 'Status', 'Added on'], ['K-004', 'a', 'To build', ''], ['B-007', 'b', 'To build', '']]);
   books.SYS['Backlog archive'] = new Sheet('BA', [['Backlog ID', 'Idea'], ['K-012', 'closed long ago']]);
-  books.SYS['Backlog archive'].getLastRow = function () { return this.v.length; };
   books.SYS.Schema.v.push(['t8', 'System', '', 'Releases', 'Log', 'Release ID | Date | What changed | Result | Landed on', ''], ['t9', 'System', '', 'Backlog', 'Record', 'Backlog ID | Idea | Status | Added on', ''], ['t10', 'System', '', 'Runs', 'Log', 'Run ID | Adapter', '']);
   r = call(CONN, { tool: 'append', workbook: 'System', tab: 'Releases', set: { 'What changed': 'New thing' } });
   const rel = books.SYS.Releases.v[3] || [];
@@ -293,6 +293,17 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
   ok('Inbox: a second upkeep applies nothing twice', E.upkeep() === 'ok 0' && ib.filter((r) => r[9] === 'Done').length === 5);
   ok('Inbox: the connector can never read or write the Inbox itself', (books.SYS.Schema.v.push(['t11', 'System', '', 'Inbox', 'Log', IH.join(' | '), '']), books.SYS.Switches.v[1][1] = 'On', call(CONN, { tool: 'read', workbook: 'System', tab: 'Inbox' }).error === 'not on the map'));
   ok('Inbox: lock released', ctx.__locks === 0);
+  if (E.inbox) {
+    ok('5-minute Inbox: an empty queue stops at the peek', E.inbox() === 'nothing queued');
+    ib.push(['2026-12-05 11:00', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Low"}', '', '', '', '', '']);
+    ok('5-minute Inbox: a queued row is applied', E.inbox() === 'ok 1 done, 0 refused' && H.Pantry.v[1][1] === 'Low' && ib[ib.length - 1][9] === 'Done' && ctx.__locks === 0);
+    books.SYS.Switches.v[3][1] = 'Off';
+    ib.push(['2026-12-05 11:01', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Out"}', '', '', '', '', '']);
+    ok('5-minute Inbox: does nothing while Engine upkeep is Off', E.inbox() === 'off' && H.Pantry.v[1][1] === 'Low');
+    books.SYS.Switches.v[3][1] = 'On';
+    ctx.ScriptApp.TRIGGERS.length = 0; E.installInbox(); E.installInbox();
+    ok('installInbox makes exactly one trigger, however often it runs', ctx.ScriptApp.TRIGGERS.join() === 'inbox');
+  }
 }
 
 const fails = res.filter((x) => x[0] === 'FAIL');
