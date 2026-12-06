@@ -238,7 +238,12 @@
     const net = rate - inflow;
     const ready = net > 0 ? addDays(M.today, Math.ceil(open / net)) : '';
     const ifStill = rate > 0 ? addDays(M.today, Math.ceil(open / rate)) : '';
-    return { days, rate, inflow, net, total, done, open, test, ready, ifStill, pct: total ? Math.round(done / total * 100) : 0 };
+    // Close ratio (D-105, B-106): every row closed (Done on) over every row added (Added on) in the last 7 days, Later
+    // rows included, the same count as the System Now tab's Close ratio block (T54:U58). Target 1.3.
+    const from7 = addDays(M.today, -6), A = M.items.filter(scope);
+    const closed7 = A.filter((i) => i.done && i.done >= from7).length, added7 = A.filter((i) => i.added && i.added >= from7).length;
+    const ratio = added7 ? closed7 / added7 : null;
+    return { days, rate, inflow, net, total, done, open, test, ready, ifStill, closed7, added7, ratio, pct: total ? Math.round(done / total * 100) : 0 };
   }
 
   const NS = 'http://www.w3.org/2000/svg';
@@ -300,7 +305,8 @@
           el('p', { class: 'tdv-launch-l' }, el('b', { text: P.done }), ' of ', el('b', { text: P.total }), ' done · ', el('b', { text: P.open }), ' to go'),
           el('p', { class: 'tdv-launch-m' }, meets),
           why ? el('p', { class: 'tdv-sub', text: why }) : null,
-          P.test ? el('p', { class: 'tdv-sub', text: P.test + ' only need a test' }) : null)),
+          P.test ? el('p', { class: 'tdv-sub', text: P.test + ' only need a test' }) : null,
+          P.ratio != null ? el('p', { class: 'tdv-sub' + (P.ratio >= 1.3 ? '' : ' tdv-warn'), text: 'Close ratio ' + P.ratio.toFixed(2) + ' (7 days: ' + P.closed7 + ' closed, ' + P.added7 + ' added; target 1.3)' }) : null)),
       el('div', { class: 'tdv-kpis tdv-kpis3', style: 'margin:14px 0 6px' },
         el('div', { class: 'tdv-kpi' }, el('b', { class: 'tdv-ok', text: P.rate.toFixed(1) }), el('span', { text: 'closed a day' })),
         el('div', { class: 'tdv-kpi' }, el('b', { text: P.inflow.toFixed(1) }), el('span', { text: 'added a day' })),

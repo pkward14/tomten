@@ -32,6 +32,17 @@ const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
     return (document.querySelector('.tdv-ev') || {}).textContent || '';
   });
   ok('B-092: the evidence line gives the newest open-time median and slowest tenth', /opens in 1\.2 s \(slowest tenth 4\.1 s\)/.test(ev), ev);
+  const cr = await p.evaluate(() => {
+    const backlog = [
+      { 'Backlog ID': 'B-911', Idea: 'Closed this week', Status: 'Done', 'Added on': '2026-11-20', 'Done on': '2026-12-04' },
+      { 'Backlog ID': 'B-912', Idea: 'Closed this week too', Status: 'Done', 'Added on': '2026-12-02', 'Done on': '2026-12-05' },
+      { 'Backlog ID': 'B-913', Idea: 'Added this week', Status: 'To build', 'Added on': '2026-12-03' },
+      { 'Backlog ID': 'B-914', Idea: 'Later idea added this week', Status: 'Later', 'Added on': '2026-12-06' },
+      { 'Backlog ID': 'B-915', Idea: 'Closed long ago', Status: 'Done', 'Added on': '2026-11-01', 'Done on': '2026-11-20' }];
+    TomtenDev.render(document.getElementById('x'), { backlog, releases: [], tasks: [], health: [], lists: [], usage: [], today: '2026-12-06' });
+    return document.getElementById('x').textContent;
+  });
+  ok('B-106: the Launch pace card gives the 7-day close ratio, Later rows counted as added (2 closed / 3 added = 0.67)', /Close ratio 0\.67 \(7 days: 2 closed, 3 added; target 1\.3\)/.test(cr), (cr.match(/Close ratio[^)]*\)/) || [''])[0]);
   await b.close();
   res.forEach((r) => console.log(r.join(' | ')));
   const bad = res.filter((r) => r[0] === 'FAIL');
