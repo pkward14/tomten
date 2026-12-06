@@ -99,6 +99,16 @@ ok('K-053 household-key capture is refused, never shared (D-018)', /^refused/.te
 // household key cannot close a private item
 ok('Household key cannot close a private to-do', E.write_(sj, { action: 'done', id: P.Tasks.v[2] && P.Tasks.v[2][7] }) === 'not found');
 ok('Household key cannot revoke', E.write_(sj, { action: 'revoke', label: 'PK phone' }) === 'bad request');
+// B-043 (from Ragnar): switching off a key closes the open to-dos about that key, and only those.
+if (/function closeKeyTodos_\(/.test(src)) {
+  books.SYS.Keys.v.push([sha('cccccccccccccccc'), 'PK', 'PK', 'all', 'Old tablet', 'Active', '']);
+  P.Tasks.v.push(['Switch off the Old tablet key', 'To-do', 'PK', '', 'Needs action', '', '', 'A-oldtab', 'Private', 'You', '']);
+  P.Tasks.v.push(['Clean the old tablet stand', 'To-do', 'PK', '', 'Needs action', '', '', 'A-stand', 'Private', 'You', '']);
+  const rk = E.write_(pk, { action: 'revoke', label: 'Old tablet' });
+  const t = (id) => P.Tasks.v.find((x) => x[7] === id);
+  ok('B-043 switching off a key closes the to-do about it, with Before and After', rk === 'ok' && t('A-oldtab')[4] === 'Done' && P['Change log'].v.some((x) => x[9] === 'A-oldtab' && x[7] === 'Needs action' && x[8] === 'Done'), rk + ' ' + JSON.stringify(t('A-oldtab')));
+  ok('B-043 a to-do that only shares the words stays open', t('A-stand')[4] === 'Needs action');
+}
 const rp = E.read_(pk), rs = E.read_(sj);
 ok('K-071 full-access read includes rules', (rp.rulesAsk || []).length === 1 && (rp.rulesSwitches || []).length === 1 && Array.isArray(rp.ripples));
 ok('K-068 read sends the owner\'s name', rp.name === 'Hearth', rp.name);
