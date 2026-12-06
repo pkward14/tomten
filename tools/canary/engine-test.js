@@ -60,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -323,6 +323,39 @@ if (E.sizes) { // K-023 section 2: the daily data size count (Ragnar's rgSizes, 
   ok('K-023 sizes: the daily run waits for 9 PM and for the upkeep after the drift check', E.sizesDaily_(false) === '' && E.sizesDaily_(true) === '');
   PV.Tasks.v.length = keepT; delete books.SYS.Health;
 } else res.push(['SKIP', 'K-023 data size count (this engine does not have it yet)', '']);
+if (E.screens_) { // K-023 section 2: Screens move into the kit (Ragnar's D-048 pick list, owner design in engine-split.md)
+  const SC = books.SYS, HH = books.HOUSEHOLD_ID_xxxxxxxxxxxx, PV = books.PRIVATE_ID_xxxxxxxxxxxxxx;
+  const keepSchema = SC.Schema.v.length, keepHLog = HH['Change log'].v.length, keepPLog = PV['Change log'].v.length;
+  SC.Schema.v.push(['H-gifts', 'Household', 'HOUSEHOLD_ID_xxxxxxxxxxxx', 'Gifts'], ['H-ideas', 'Household', 'HOUSEHOLD_ID_xxxxxxxxxxxx', 'Gift ideas'], ['P-gifts', 'Private', 'PRIVATE_ID_xxxxxxxxxxxxxx', 'Gifts'], ['H-log', 'Household', 'HOUSEHOLD_ID_xxxxxxxxxxxx', 'Change log']);
+  HH.Gifts = new Sheet('Gifts', [['Person', 'Gift', 'Status', 'Link', 'Visibility'], ['Jack (12)', '', 'Idea', '', 'Household'], ['Nan', 'Scarf', 'Bought', '', 'Household'], ['Secret', '', 'Idea', '', 'Private']]);
+  HH['Gift ideas'] = new Sheet('Gift ideas', [['For', 'Idea', 'Why', 'Price', 'Link', 'Picked', 'Visibility'], ['Jack', 'Lego set', 'loves building', '$40', 'https://x.test/lego', '', 'Household'], ['Jack', 'Book', 'reads a lot', '$15', 'No product link yet', 'Yes', 'Household'], ['Nan', 'Tea', 'likes tea', '$10', '', '', 'Household'], ['Secret', 'Ring', '', '', '', '', 'Private']]);
+  PV.Gifts = new Sheet('Gifts', [['Person', 'Gift', 'Status'], ['Sarah', '', 'Idea']]);
+  SC.Lifecycles = new Sheet('Lifecycles', [['Thing', 'Step', 'Status'], ['Gift', '1', 'Idea'], ['Gift', '2', 'Picked'], ['Gift', '3', 'Bought'], ['Gift', '4', 'Wrapped / Given']]);
+  const shows = JSON.stringify({ main: { name: 'Person', status: 'Status', title: 'Gift', link: 'Link' }, option: { name: 'For', title: 'Idea', why: 'Why', sub: ['Price'], link: 'Link', picked: 'Picked' }, open: ['Idea', 'Picked'], pick: { Gift: 'Idea', Link: 'Link', Status: '=Picked' } });
+  const SH = ['Screen ID', 'Project ID', 'Title', 'Shape', 'Tables', 'Thing', 'Shows', 'Who sees', 'On/Off', 'Changed on'];
+  ok('Screens: no Screens tab means no screens and no error', E.screens_('all').length === 0 && !('screens' in E.read_(pk)));
+  SC.Screens = new Sheet('Screens', [SH, ['SC-1', 'PR-1', 'Christmas', 'Pick list', 'H-gifts, H-ideas', 'Gift', shows, 'Household', 'On', today], ['SC-2', 'PR-2', 'Sarah', 'Pick list', 'P-gifts', 'Gift', '{}', 'Owner', 'On', today], ['SC-3', '', 'Old', 'Pick list', 'H-gifts', 'Gift', '{}', 'Household', 'Off', today], ['SC-4', '', 'Ragnar word', 'Pick list', 'P-gifts', 'Gift', '{}', 'PK', 'On', today], ['SC-5', '', 'Leaky', 'Pick list', 'P-gifts', 'Gift', '{}', 'Household', 'On', today], ['SC-6', '', 'Log', 'Pick list', 'H-log', 'Gift', '{}', 'Owner', 'On', today]]);
+  const all = E.read_(pk), hh = E.read_(sj), ids = (o) => (o.screens || []).map((x) => x.id).join(',');
+  ok('Screens: a full-access key sees On screens for Owner, PK and Household; Off rows never', ids(all) === 'SC-1,SC-2,SC-4,SC-5,SC-6', ids(all));
+  ok('Screens: a household key sees only Household screens', ids(hh) === 'SC-1,SC-5', ids(hh));
+  const s1 = all.screens[0], jack = (s1.items || []).find((x) => x.name === 'Jack (12)') || {};
+  ok('Screens: the pick list joins options to their person ignoring a bracketed note', s1.items.length === 3 && jack.options.length === 2 && jack.options[1].picked === true && jack.options[0].sub[0] === '$40', JSON.stringify(jack).slice(0, 200));
+  ok('Screens: the Lifecycles steps come in order, "A / B" counted as two', s1.steps.join(',') === 'Idea,Picked,Bought,Wrapped,Given' && s1.done.join(',') === 'Wrapped,Given', s1.steps.join(','));
+  const hs1 = hh.screens[0];
+  ok('Screens: a household key gets only shared rows and no pick action', hs1.items.length === 2 && !hs1.items.some((x) => x.name === 'Secret') && hs1.can.length === 0 && s1.can[0] === 'pick');
+  ok('Screens: a Household screen naming a Private table is refused with a reason', /not in the Household workbook/.test((all.screens.find((x) => x.id === 'SC-5') || {}).error || '') && all.errors.some((x) => /screen SC-5/.test(x)));
+  ok('Screens: a log tab is never shown', /never shown/.test((all.screens.find((x) => x.id === 'SC-6') || {}).error || ''));
+  ok('Screens: a household key cannot pick', E.write_(sj, { action: 'pick', screen: 'SC-1', row: 2 }) === 'denied');
+  let r = E.write_(pk, { action: 'pick', screen: 'SC-1', row: 2 });
+  const jackRow = HH.Gifts.v[1], cl = HH['Change log'].v[HH['Change log'].v.length - 1];
+  ok('Screens: a pick marks the option, clears the earlier pick and fills the main row', r === 'ok picked' && HH['Gift ideas'].v[1][5] === 'Yes' && HH['Gift ideas'].v[2][5] === '' && jackRow[1] === 'Lego set' && jackRow[2] === 'Picked' && jackRow[3] === 'https://x.test/lego', r + ' ' + jackRow.join('|'));
+  ok('Screens: a pick logs one Household Change log row with Before and After', HH['Change log'].v.length === keepHLog + 1 && /Picked "Lego set" for Jack/.test(cl[4]) && /"Status":"Idea"/.test(cl[7]) && /"Status":"Picked"/.test(cl[8]) && cl[9] === 'Gifts: Jack (12)', cl.join(' | ').slice(0, 200));
+  r = E.write_(pk, { action: 'pick', screen: 'SC-1', row: 3 });
+  ok('Screens: a "link" that is not a web address is left blank', r === 'ok picked' && HH.Gifts.v[1][1] === 'Book' && HH.Gifts.v[1][3] === '', HH.Gifts.v[1].join('|'));
+  ok('Screens: refusals (past picking, unknown screen, bad row, no options table)', /already past picking/.test(E.write_(pk, { action: 'pick', screen: 'SC-1', row: 4 })) && /no such screen/.test(E.write_(pk, { action: 'pick', screen: 'SC-9', row: 2 })) && /no such option/.test(E.write_(pk, { action: 'pick', screen: 'SC-1', row: 99 })) && /takes no picks/.test(E.write_(pk, { action: 'pick', screen: 'SC-2', row: 2 })));
+  SC.Schema.v.length = keepSchema; HH['Change log'].v.length = keepHLog; PV['Change log'].v.length = keepPLog;
+  delete SC.Screens; delete SC.Lifecycles; delete HH.Gifts; delete HH['Gift ideas']; delete PV.Gifts;
+} else res.push(['SKIP', 'Screens (this engine does not have them yet)', '']);
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
 res.forEach((x) => console.log(x.join(' | ')));
 // Known open bugs, expected to fail until their Backlog row is decided. Anything else failing fails the canary.
