@@ -81,6 +81,9 @@
 .tdv-units th,.tdv-units td{padding:5px 4px;border-bottom:1px solid var(--line);text-align:right}
 .tdv-units th[scope=row],.tdv-units thead th:first-child{text-align:left;font-weight:500}
 .tdv-units thead th{color:var(--muted);font-weight:600}
+.tdv-eff-say{margin:0 0 8px;font-size:15px}
+.tdv-eff-more{margin-top:10px}
+.tdv-eff-more>summary{cursor:pointer;color:var(--muted);font-size:13px}
 .tdv-eff-bar{font-size:13px}
 .tdv-eff-bar .h{display:flex;justify-content:space-between;gap:8px}
 .tdv-eff-bar .h b{font-variant-numeric:tabular-nums}
@@ -350,15 +353,26 @@
     const ti = pos(target, 41), to = pos(target, 55);
     svg.append(s('line', { x1: ti[0], y1: ti[1], x2: to[0], y2: to[1], stroke: 'var(--fg)', 'stroke-width': 2, 'stroke-linecap': 'round' }));
     if (v != null) { const d = pos(v, 48); svg.append(s('circle', { cx: d[0], cy: d[1], r: 4.5, fill: 'var(--accent)' })); }
-    const diff = v == null ? null : v - target;
     const extra = effParts(input, rows, target);
+    // B-081 redraw (PK, Dec 5 20:14: 'way too busy and wordy'): one sentence saying whether anything needs him, the
+    // dial, and everything else folded behind 'Details'. The bands are D-040's: under 60 once or under 70 three days
+    // running and Nightly checks slows Night Shift to every 4 hours on its own; it never needs PK.
+    const say = effSay(rows, v, target);
     return el('div', { class: 'tdv-card tdv-eff' }, el('h3', { text: 'Token efficiency' }),
+      el('p', { class: 'tdv-eff-say' + (say.warn ? ' tdv-warn' : ''), text: say.text }),
       el('div', { class: 'tdv-dial' }, svg,
         el('div', null, el('div', { class: 'v', text: v == null ? '—' : String(v) }),
-          el('div', { class: 't' }, v == null ? 'Calibrating: fills tomorrow from today\'s Usage rows.'
-            : [el('span', { class: diff >= 0 ? 'up' : 'down', text: (diff >= 0 ? '▲ ' + diff + ' above' : '▼ ' + (-diff) + ' below') }), ' target ' + target + ' · ' + nice(dateOf(last.Date))]),
-          extra.cost ? el('p', { class: 'tdv-sub', style: 'margin-top:6px', text: extra.cost }) : null)),
-      extra.line, extra.key, extra.bars, staffUnits(input.usage));
+          el('div', { class: 't', text: v == null ? 'No score yet' : 'target ' + target + ' · ' + nice(dateOf(last.Date)) }))),
+      el('details', { class: 'tdv-eff-more' }, el('summary', { text: 'Details' }),
+        extra.cost ? el('p', { class: 'tdv-sub', style: 'margin-top:6px', text: extra.cost }) : null,
+        extra.line, extra.key, extra.bars, staffUnits(input.usage)));
+  }
+  function effSay(rows, v, target) {
+    if (v == null) return { text: 'Nothing to do: the first score comes tomorrow.' };
+    const last3 = rows.slice(-3).map((r) => Number(r.Value));
+    if (v < 60 || (last3.length === 3 && last3.every((x) => x < 70))) return { text: 'Running heavy: Night Shift is slowed to every 4 hours until two days at 70 or more. Nothing for you to do.', warn: true };
+    if (v < target) return { text: 'A little heavy, being watched. Nothing for you to do.' };
+    return { text: 'Fine. Nothing for you to do.' };
   }
 
   // B-081 part 4: Claude units by staff member, today and this week, with usage-limit hits in the last 7 days. The

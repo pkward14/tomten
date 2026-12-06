@@ -43,6 +43,15 @@ const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
     return document.getElementById('x').textContent;
   });
   ok('B-106: the Launch pace card gives the 7-day close ratio, Later rows counted as added (2 closed / 3 added = 0.67)', /Close ratio 0\.67 \(7 days: 2 closed, 3 added; target 1\.3\)/.test(cr), (cr.match(/Close ratio[^)]*\)/) || [''])[0]);
+  const ef = await p.evaluate(() => {
+    const run = (vals) => { TomtenDev.render(document.getElementById('x'), { backlog: [], releases: [], tasks: [], lists: [], usage: null, today: '2026-12-06',
+      health: vals.map((v, i) => ({ Date: '2026-12-0' + (i + 2), Indicator: 'I20 Token efficiency', Value: String(v) })) });
+      const c = document.querySelector('.tdv-eff'), d = c && c.querySelector('details.tdv-eff-more');
+      return { say: ((c && c.querySelector('.tdv-eff-say')) || {}).textContent || '', folded: !!d && !d.open && !!d.querySelector('.tdv-eff-line, .tdv-eff-bars') }; };
+    return { red: run([65, 66, 64]), watch: run([85, 75]), fine: run([70, 84]), none: run([]) };
+  });
+  ok('B-081: the efficiency card leads with one sentence on whether anything needs PK (D-040 bands)', /^Running heavy/.test(ef.red.say) && /being watched/.test(ef.watch.say) && /^Fine\. Nothing for you to do\.$/.test(ef.fine.say) && /first score/.test(ef.none.say), JSON.stringify(ef));
+  ok('B-081: the chart and bars sit folded behind Details', ef.red.folded && ef.fine.folded, JSON.stringify([ef.red.folded, ef.fine.folded]));
   await b.close();
   res.forEach((r) => console.log(r.join(' | ')));
   const bad = res.filter((r) => r[0] === 'FAIL');
