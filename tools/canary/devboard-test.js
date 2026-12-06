@@ -1,0 +1,34 @@
+// tomten canary: the dev board (devboard.js) rendered in Chromium with made-up rows (B-053). A release whose Result
+// says it waits but whose 'Landed on' is filled has landed and stays out of In flight; one with 'Landed on' blank is
+// listed as Not landed; a release that never waited is not listed. Usage: node devboard-test.js [repo root].
+// Needs Playwright with Chromium on the machine (no npm install).
+const { chromium } = require('playwright');
+const path = require('path');
+const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
+(async () => {
+  const res = [], ok = (name, cond, detail) => res.push([cond ? 'PASS' : 'FAIL', name, detail || '']);
+  const b = await chromium.launch(), p = await b.newPage(), errs = [];
+  p.on('pageerror', (e) => errs.push(String(e)));
+  await p.setContent('<html><head><style>:root{--panel:#fff;--line:#ddd;--fg:#222;--bg:#fff;--muted:#666;--r:12px}</style></head><body><div id="x"></div></body></html>');
+  await p.addScriptTag({ path: path.join(ROOT, 'devboard.js') });
+  const out = await p.evaluate(() => {
+    const releases = [
+      { 'Release ID': 'R-901', Date: '2026-12-01', 'What changed': 'Landed release', Result: 'Waits on A-x (PK save)', 'Landed on': '2026-12-02' },
+      { 'Release ID': 'R-902', Date: '2026-12-03', 'What changed': 'Still waiting release', Result: 'Waits on A-y', 'Landed on': '' },
+      { 'Release ID': 'R-903', Date: '2026-12-04', 'What changed': 'Plain release', Result: 'Live', 'Landed on': '' }];
+    const backlog = [{ 'Backlog ID': 'B-901', Idea: 'Thing in progress', Status: 'In progress', 'Added on': '2026-12-01' }];
+    TomtenDev.render(document.getElementById('x'), { backlog, releases, tasks: [], health: [], lists: [], usage: [], today: '2026-12-06' });
+    const fold = [...document.querySelectorAll('details')].find((d) => /In flight/.test((d.querySelector('summary') || {}).textContent || ''));
+    return { head: fold ? fold.querySelector('summary').textContent : '', text: fold ? fold.textContent : '' };
+  });
+  ok('Dev board renders with no page errors', errs.length === 0, errs.join(' | '));
+  ok('In flight counts the unlanded release and the In progress row (2)', /In flight · 2/.test(out.head), out.head);
+  ok('A release with Landed on filled is not In flight, whatever its Result says (B-053)', !/R-901/.test(out.text));
+  ok('A release with Landed on blank that waits is listed as Not landed', /R-902/.test(out.text) && /Not landed/.test(out.text));
+  ok('A release that never waited is not listed', !/R-903/.test(out.text));
+  await b.close();
+  res.forEach((r) => console.log(r.join(' | ')));
+  const bad = res.filter((r) => r[0] === 'FAIL');
+  console.log((bad.length ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'dev board ' + (res.length - bad.length) + ' passed, ' + bad.length + ' failed');
+  process.exit(bad.length ? 1 : 0);
+})();
