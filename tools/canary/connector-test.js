@@ -433,6 +433,17 @@ if (/function tell_\(/.test(src)) { // B-095 step 1 (D-050): a device key that m
   ok('tell: a tell key puts the words on the owner\'s private list as a Capture, naming the device, and answers only ok', JSON.stringify(t1) === '{"ok":true}' && P.Tasks.v.length === n0 + 1 && row[0] === 'we are out of dish soap' && row[1] === 'Capture' && row[8] === 'Private' && /tomten device \(PK \(Kitchen mic\)\)/.test(row[6]) && lastLog(P).Run === 'Device', JSON.stringify(t1) + JSON.stringify(row));
   ok('tell: a tell key opens nothing else (app read, app actions, connector)', !E.member_({ parameter: { k: TELL } }) && E.lifeRead(TELL).error === 'denied' && E.doPost({ parameter: { k: TELL }, postData: { contents: '{"action":"todo","text":"x"}' } }) === 'denied' && call(TELL, { tool: 'map' }).error === 'denied');
   ok('tell: other keys cannot use it, and empty or long text is refused with nothing written', tell(APP, { text: 'x' }).error === 'denied' && tell(CONN, { text: 'x' }).error === 'denied' && tell('eeeeeeeeeeeeeeeeeeeeeeee', { text: 'x' }).error === 'denied' && tell(TELL, { text: '  ' }).error === 'empty' && /too long/.test(tell(TELL, { text: 'x'.repeat(501) }).error) && P.Tasks.v.length === n0 + 1);
+  if (/function tellPantry_\(/.test(src)) { // B-095 step 3: plain 'out of' / 'low on' words do the Pantry ripple at once
+    const pm = H.Pantry.v.find((x) => x[2] === 'P-oat-milk'); if (!pm) H.Pantry.v.push(['Oat milk', 'In stock', 'P-oat-milk', '', '']);
+    const st = () => H.Pantry.v.find((x) => x[2] === 'P-oat-milk')[1], was = st(), nT = P.Tasks.v.length, nL = logCount();
+    const a = tell(TELL, { text: "We're out of oat milk." });
+    ok('tell: "we\'re out of oat milk" marks the Pantry row Out (any case), logs Before/After, adds no to-do and says one sentence', a.ok && a.said === 'Oat milk is marked out on the Pantry.' && st() === 'Out' && P.Tasks.v.length === nT && logCount() === nL + 1, JSON.stringify(a) + ' ' + st());
+    const b2 = tell(TELL, { text: 'running low on oat milks' });
+    ok('tell: "running low on oat milks" marks it Low (plural and running low understood)', b2.ok && st() === 'Low' && /low/.test(b2.said || ''), JSON.stringify(b2) + ' ' + st());
+    const c = tell(TELL, { text: 'out of oat milk and eggs' }), d = tell(TELL, { text: 'we are out of saffron' });
+    ok('tell: two items, or an item the Pantry lacks, go on the list as before and touch no Pantry row', JSON.stringify(c) === '{"ok":true}' && JSON.stringify(d) === '{"ok":true}' && st() === 'Low' && P.Tasks.v.length === nT + 2, JSON.stringify([c, d]));
+    H.Pantry.v.find((x) => x[2] === 'P-oat-milk')[1] = was; P.Tasks.v.length = nT;
+  }
 }
 if (/function heldBy_\(/.test(src)) {
   books.SYS.Switches.v[1][1] = 'On';
