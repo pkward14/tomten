@@ -19,6 +19,7 @@ const sample = {
   sources: [{ 'Source ID': 'S01', Source: 'Gmail', Status: 'Live', 'Fresh?': 'Fresh', 'Last success': today + ' 09:00' }],
   runs: [{ 'Run ID': 'm-1', Adapter: 'Morning', Started: today + ' 06:51', Status: 'OK' }],
   health: [], friction: [], releases: [], backlog: [], lists: [], members: [],
+  timer: { day: today, minutes: 74, runs: 120, limit: 90 }, // K-106 part 4: the budget line, drawn amber (over 80%) so its contrast is audited
   bizWeekly: [{ 'Week of': today, 'Sales ($)': '1200', Orders: '8', 'Expenses ($)': '340' }], bizExpenses: [{ Date: today, Vendor: 'Square', Category: 'Payment fees', 'Amount ($)': '36', 'Business use %': '100', 'Deductible ($)': '36' }, { Date: today, Vendor: 'Adobe', Category: 'Software', 'Amount ($)': '60' }], bizSales: [], bizInvoices: [], bizBookings: [], bizReviews: [],
   rulesAsk: [{ 'Rule ID': 'AF-01', 'When Claude is about to...': 'Buy anything, or place an order', 'Ask first?': 'Always: say the item and the total, wait for yes', Limit: '', Status: 'Active' }],
   rulesQuiet: [{ 'Rule ID': 'Q-01', Rule: 'No notifications during quiet hours', Value: '9 PM to 7 AM', Status: 'Active' }],

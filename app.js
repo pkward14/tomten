@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '75'; // bump with version.txt on every release
+  const BUILD = '76'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1047,6 +1047,21 @@
     $('sys-status').textContent = needs.length ? needs.length + (needs.length === 1 ? ' thing needs you.' : ' things need you.') : 'Nothing needs you.';
     $('sys-proof').textContent = [!src.length && !routines.length ? 'Nothing checked yet' : probs.length ? who + ' is on ' + probs.length : '',
       routines.length ? (routines.length - badRuns.length) + ' of ' + routines.length + ' routines ran' : '', oldest != null ? 'oldest data ' + age(oldest) : '', data.at ? 'checked ' + stamp(data.at) : ''].filter(Boolean).join(' · ');
+    // K-106 part 4: one budget line, the tightest allowance first. Timer time is Google's daily allowance for the
+    // engine's timed runs (every owner's engine sends it); Claude is PK's usage limit (his package sends usage; owners
+    // see theirs in the Weekly). Nothing to show, no line. Close to a limit, the line turns amber.
+    const hm = (d) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const bud = [], tm = data.timer, us = data.usage;
+    if (tm && tm.limit) bud.push({ pct: (num(tm.minutes) || 0) / tm.limit, text: 'timer time ' + Math.round(num(tm.minutes) || 0) + ' of ' + tm.limit + ' min today, resets overnight' });
+    if (us && !us.error && us.asOf) {
+      const last = (us.limits || []).slice(-1)[0], at = last ? new Date(String(last).replace(' ', 'T')) : null;
+      if (at && !isNaN(at) && Date.now() - at.getTime() < 5 * 3600 * 1000) bud.push({ pct: 1, text: 'Claude limit hit ' + hm(at) + ', back about ' + hm(new Date(at.getTime() + 5 * 3600 * 1000)) });
+      else bud.push({ pct: 0, text: 'Claude ' + (num(us.today) || 0) + ' units today, no limit hit' });
+    }
+    bud.sort((a, b) => b.pct - a.pct);
+    $('sys-budget').hidden = !bud.length;
+    $('sys-budget').textContent = bud.length ? 'Budget: ' + bud.map((b) => b.text).join(' · ') + '.' : '';
+    $('sys-budget').style.color = bud.length && bud[0].pct >= 0.8 ? 'var(--warn)' : '';
     $('sys-kpis').hidden = true; // pace and efficiency are the dev project's gauges, on the dev board (D-056), not here
     $('sys-problems').hidden = !needs.length;
     $('sys-problems').replaceChildren(...needs.map(needRow));

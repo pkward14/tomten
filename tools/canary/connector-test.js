@@ -70,7 +70,7 @@ const ss = (id) => ({ getId: () => id, getSpreadsheetTimeZone: () => 'UTC', getS
 const ctx = {
   console, Date, JSON, Math, Set, Object, String, Number, Array, RegExp, BigInt, Error,
   SpreadsheetApp: { openById: ss, getActiveSpreadsheet: () => (BOUND ? ss('SYS') : null) },
-  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (!BOUND && k === 'SYSTEM_SHEET_ID' ? 'SYS' : k === 'KIT_TICK_LAST' ? (ctx.__props[k] ?? null) : null), setProperty(k, v) { if (k === 'KIT_TICK_LAST') ctx.__props[k] = String(v); else throw new Error('no setProperty in this test'); } }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (!BOUND && k === 'SYSTEM_SHEET_ID' ? 'SYS' : (k === 'KIT_TICK_LAST' || k === 'KIT_TIMER_DAY') ? (ctx.__props[k] ?? null) : null), setProperty(k, v) { if (k === 'KIT_TICK_LAST' || k === 'KIT_TIMER_DAY') ctx.__props[k] = String(v); else throw new Error('no setProperty in this test'); } }) },
   CacheService: { getScriptCache: () => ({ get: () => null, put() {}, getAll: () => ({}), remove() {}, removeAll() {}, putAll() {} }) },
   ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }), TRIGGERS: [],
     getProjectTriggers() { return this.TRIGGERS.map((h) => ({ getHandlerFunction: () => h })); },
@@ -89,7 +89,7 @@ const ctx = {
 };
 // The Schema in the test lists the two workbooks by ID, like an owner's after setup.
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { member_, lifeRead, doPost, doGet, write_, upkeep: typeof upkeep === "function" ? upkeep : null, installUpkeep: typeof installUpkeep === "function" ? installUpkeep : null, inbox: typeof inbox === "function" ? inbox : null, installInbox: typeof installInbox === "function" ? installInbox : null, timings: typeof timings === "function" ? timings : null, tickDone_: typeof tickDone_ === "function" ? tickDone_ : null, bug_: typeof bug_ === "function" ? bug_ : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { member_, lifeRead, doPost, doGet, write_, upkeep: typeof upkeep === "function" ? upkeep : null, installUpkeep: typeof installUpkeep === "function" ? installUpkeep : null, inbox: typeof inbox === "function" ? inbox : null, installInbox: typeof installInbox === "function" ? installInbox : null, timings: typeof timings === "function" ? timings : null, tickDone_: typeof tickDone_ === "function" ? tickDone_ : null, bug_: typeof bug_ === "function" ? bug_ : null, timerToday: typeof timerToday === "function" ? timerToday : null };', ctx);
 const E = ctx.__;
 const call = (k, body) => JSON.parse(E.doPost({ parameter: { api: 'connector', k: k }, postData: { contents: JSON.stringify(body) } }));
 const res = [];
@@ -312,6 +312,13 @@ if (E.upkeep && /function inboxHere_\(/.test(src)) {
     ok('Timings: a tick over 2 minutes logs one Friction Bug row, a quick one none', Fv.length === 2 && Fv[1][1] === 'Bug' && Fv[1][4] === 'upkeep slow' && /upkeep took 13\d(\.\d)? s/.test(Fv[1][3]) && /^inbox took 0\.5 s$/.test(fast), JSON.stringify([fast, slow, Fv.slice(1)]));
     if (hadF) books.SYS.Friction = hadF; else delete books.SYS.Friction;
   } else console.log('SKIP | Tick timings (this engine does not have them yet)');
+  if (E.timerToday) { // K-106 part 4: the day's timer time, for the budget line on System
+    const tt = E.timerToday(), rd = E.lifeRead(APP);
+    ok('Timer time: each upkeep and Inbox run adds to today\'s count against Google\'s 90 minutes', tt.runs >= 2 && tt.limit === 90 && typeof tt.minutes === 'number' && tt.minutes >= 0 && /^\d{4}-\d\d-\d\d$/.test(tt.day), JSON.stringify(tt));
+    const before = tt.runs; E.upkeep(); const t2 = E.timerToday();
+    ok('Timer time: one more upkeep is one more run, never fewer minutes', t2.runs === before + 1 && t2.minutes >= tt.minutes, JSON.stringify([tt, t2]));
+    ok('Timer time: a full-access read carries it for the app', rd.timer && rd.timer.limit === 90 && rd.timer.runs >= 2, JSON.stringify(rd.timer));
+  } else console.log('SKIP | Timer time (this engine does not have it yet)');
   if (E.inbox) {
     ok('5-minute Inbox: an empty queue stops at the peek', E.inbox() === 'nothing queued');
     ib.push(['2026-12-05 11:00', 'Claude', 'write', 'Household', 'Pantry', 'P-milk', '{"Status":"Low"}', '', '', '', '', '']);
