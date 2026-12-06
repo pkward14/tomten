@@ -60,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -294,6 +294,17 @@ if (/function projectNext_/.test(src)) { // K-023 section 2: projects follow the
   ok('K-023 each project change is logged with Before and After', logs.length === 2 && logs[0][7] === 'Plant once the soil is in' && /^H-rp06 done/.test(logs[0][8]), logs.length);
   HH.Projects = keepP; HH.Admin.v = HH.Admin.v.filter((x) => x[7] !== 'H-rp06');
 } else res.push(['SKIP', 'K-023 projects follow their to-dos (this engine does not have it yet)', '']);
+if (E.workbooksFn_ && E.wbKeyFn_ && E.wbKeyFn_('tomten template - Business (kit starter)') !== 'Business') { // K-023 swap: a starter row on Schema never stands in for the real workbook
+  const keepS = books.SYS.Schema, SH = ['Table ID', 'Workbook', 'Spreadsheet ID', 'Tab', 'One row per', 'Columns'];
+  books.SYS.Schema = new Sheet('Schema', [SH,
+    ['B-start', 'tomten template - Business (kit starter)', 'STARTER_BIZ_ID_xxxxxxxxxx', 'Owners', 'owner', 'Name | Email'],
+    ['B-owners', 'tomten - Business', 'REAL_BIZ_ID_xxxxxxxxxxxxx', 'Owners', 'owner', 'Name | Email'],
+    ['H-admin', 'Household', 'HOUSEHOLD_ID_xxxxxxxxxxxx', 'Admin', 'to-do', 'Item']]);
+  const wb = E.workbooksFn_(true);
+  ok('K-023 a kit starter row listed first on Schema never becomes the Business workbook', wb.Business === 'REAL_BIZ_ID_xxxxxxxxxxxxx' && wb['tomten template - Business (kit starter)'] === 'STARTER_BIZ_ID_xxxxxxxxxx', JSON.stringify(wb));
+  ok('K-023 plain workbook names still map as before', E.wbKeyFn_('PK private') === 'Private' && E.wbKeyFn_('Fitness Database') === 'Fitness' && E.wbKeyFn_('Household (was Household admin)') === 'Household' && E.wbKeyFn_('Business') === 'Business' && E.wbKeyFn_('System') === 'System');
+  books.SYS.Schema = keepS;
+} else res.push(['SKIP', 'K-023 kit starter rows on Schema (this engine maps them by name order)', '']);
 if (E.drift) { // K-023 section 2: the daily drift check (Ragnar's rgDrift, B-052): Schema columns against real headers
   const keepS = books.SYS.Schema, HH = books.HOUSEHOLD_ID_xxxxxxxxxxxx, PV = books.PRIVATE_ID_xxxxxxxxxxxxxx, adminHead = HH.Admin.v[0].join('|');
   const SH = ['Table ID', 'Workbook', 'Spreadsheet ID', 'Tab', 'One row per', 'Columns'];
