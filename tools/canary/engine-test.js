@@ -235,6 +235,27 @@ if (/READ_CACHE_SECONDS/.test(src)) {
   E.write_(pkm, { action: 'todo', text: 'Cache test to-do', private: true });
   const a3 = E.read_(pkm);
   ok('K-088 a write through the engine shows on the next read', JSON.stringify(a3.admin || []).indexOf('Cache test to-do') !== -1);
+  if (/READ_CLIP/.test(src)) { // K-023 row 2: Ragnar's per-scope stored read and 'send less', in the kit
+    store.clear();
+    const pk2 = Object.assign({}, pkm, { label: 'PK laptop', code: 'PK' });
+    const b1 = strip(E.read_(pkm)), b2 = strip(E.read_(pk2));
+    const n = [...store.keys()].filter((k) => /^read:.*:n$/.test(k));
+    ok('K-023 two full-access keys share one stored read', n.length === 1 && /:all:n$/.test(n[0]) && JSON.stringify(b1.admin) === JSON.stringify(b2.admin) && b2.me.label === 'PK laptop', n.join(','));
+    E.read_(sjm);
+    ok('K-023 a household key still gets its own stored read', [...store.keys()].filter((k) => /^read:.*:n$/.test(k)).length === 2);
+    store.clear();
+    books.SYS.Backlog = new Sheet('Backlog', [['Backlog ID', 'Idea', 'Notes'], ['K-900', 'Short idea', 'x'.repeat(2000)]]);
+    const T = books.PRIVATE_ID_xxxxxxxxxxxxxx.Tasks;
+    T.v.push(['Old closed to-do', 'To-do', 'PK', '', 'Done', 'Done 2020-01-02', '', 'H-old', 'Private', 'You', '']);
+    T.v.push(['Closed with no date', 'To-do', 'PK', '', 'Done', '', '', 'H-nodate', 'Private', 'You', '']);
+    T.v.push(['Closed today', 'To-do', 'PK', today, 'Done', '', '', 'H-today', 'Private', 'You', '']);
+    const c1 = E.read_(pkm), bl = (c1.backlog || [])[0] || {}, ids = (c1.admin || []).map((r) => r.ID);
+    ok('K-023 long system text is cut to 500 characters on the read', String(bl.Notes || '').length === 501 && bl.Idea === 'Short idea', String(bl.Notes || '').length);
+    ok('K-023 a to-do closed over 7 days ago is left out of the read', ids.indexOf('H-old') === -1, ids.join(','));
+    ok('K-023 a closed to-do with no date, or closed today, stays in the read', ids.indexOf('H-nodate') !== -1 && ids.indexOf('H-today') !== -1 && ids.indexOf('H-paperwork') !== -1, ids.join(','));
+    ok('K-023 the sheet itself keeps the full text and the old row', books.SYS.Backlog.v[1][2].length === 2000 && T.v.some((r) => r[7] === 'H-old'));
+    T.v = T.v.filter((r) => ['H-old', 'H-nodate', 'H-today'].indexOf(r[7]) === -1); delete books.SYS.Backlog; store.clear();
+  }
   ctx.CacheService = real;
 }
 console.log('KIT_APP_BUILD', E.KIT_APP_BUILD);
