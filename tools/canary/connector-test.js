@@ -191,6 +191,16 @@ if (HAS_APPEND) {
   ok('write: a long After is cut to 300 characters in the Change log, the cell keeps it all', r.ok && books.SYS.Backlog.v[1][1] === long && /\[cut: 900 characters\]/.test(lastLog(P).After) && lastLog(P).After.length < 400, String(lastLog(P).After).length);
 }
 
+// read by several IDs with chosen columns (K-023 d2, Ragnar's Inbox 'read'), when the engine has it.
+if (/READ_MAX_IDS/.test(src)) {
+  r = call(CONN, { tool: 'read', workbook: 'Household', tab: 'Pantry', ids: ['P-milk', 'P-eggs', 'P-none'], cols: ['Item', 'Status', 'Last 4'] });
+  ok('read ids: just those rows, just those columns, never Last 4, missing IDs named', r.rows && r.rows.length === 2 && Object.keys(r.rows[0]).join() === 'Item,Status' && r.missing && r.missing.join() === 'P-none', JSON.stringify(r));
+  ok('read ids: a comma list works too', call(CONN, { tool: 'read', workbook: 'Household', tab: 'Pantry', ids: 'P-milk, P-eggs' }).rows.length === 2);
+  ok('read ids: more than 20 is refused', call(CONN, { tool: 'read', workbook: 'Household', tab: 'Pantry', ids: Array.from({ length: 21 }, (_, i) => 'P-' + i) }).error === 'too many ids');
+  if (books.SYS.Backlog) ok('read ids: a cell under 1,500 characters comes back whole', String(call(CONN, { tool: 'read', workbook: 'System', tab: 'Backlog', ids: ['K-004'] }).rows[0].Idea).length === 900);
+  if (books.SYS.Backlog) { books.SYS.Backlog.v[1][1] = 'y'.repeat(2000); ok('read ids: a cell over 1,500 characters is cut and says so', /\[cut: 2000 characters\]$/.test(call(CONN, { tool: 'read', workbook: 'System', tab: 'Backlog', ids: ['K-004'] }).rows[0].Idea)); }
+}
+
 // The same tools spoken as MCP (ChatGPT developer mode), when the engine has it.
 if (/function mcp_\(/.test(src)) {
   const rpc = (k, body) => { const out = E.doPost({ parameter: { api: 'mcp', k: k }, postData: { contents: JSON.stringify(body) } }); return out === '' ? '' : JSON.parse(out); };
