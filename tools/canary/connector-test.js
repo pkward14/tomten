@@ -152,6 +152,26 @@ ok('log todo: a statement is kept as a private Capture for the routine to file',
 r = call(CONN, { tool: 'log', kind: 'done', id: 'H-paperwork' });
 ok('log done: closes it and ripples (Schedule block marked, waiting row unblocked)', r.ok && P.Tasks.v[1][4] === 'Done' && /\(done/.test(P.Schedule.v[1][2]) && H.Admin.v[1][4] === 'Needs action' && H.Admin.v[1][10] === '', JSON.stringify(r));
 ok('log: unknown kinds are refused with the list', call(CONN, { tool: 'log', kind: 'meal', text: 'x' }).error === 'unknown kind');
+if (/LOG_KINDS_/.test(src)) { // B-094: one call per input, and the table that says which Ripples row each kind carries out
+  const unk = call(CONN, { tool: 'log', kind: 'meal', text: 'x' });
+  ok('log: the refusal lists every kind, from the one table', JSON.stringify(unk.kinds) === '["todo","done","pantry"]', JSON.stringify(unk));
+  ok('map: logKinds names each kind\'s Ripples row', JSON.stringify(call(CONN, { tool: 'map' }).logKinds) === '{"todo":"RP-05","done":"RP-06","pantry":"RP-04"}');
+  const eggs = H.Pantry.v.findIndex((x) => x[0] === 'Eggs'), pb = H.Pantry.v[eggs][1];
+  r = call(CONN, { tool: 'log', kind: 'pantry', item: 'Eggs', to: 'in stock' });
+  ok('log pantry: marks the Pantry row by its name, Change log Run Connector with Before and After', r.ok && r.ripple === 'RP-04' && H.Pantry.v[eggs][1] === 'In stock' && lastLog(H).Run === 'Connector' && lastLog(H).Before === pb && lastLog(H).After === 'In stock', JSON.stringify(r) + JSON.stringify(lastLog(H)));
+  r = call(CONN, { tool: 'log', kind: 'pantry', item: 'Eggs', to: 'out' });
+  ok('log pantry: Out says the reorder is left for the next routine', r.ok && H.Pantry.v[eggs][1] === 'Out' && r.left.length === 1, JSON.stringify(r));
+  ok('log pantry: a missing item or a bad status is refused, nothing changed', call(CONN, { tool: 'log', kind: 'pantry', item: 'Caviar', to: 'out' }).error === 'not found' && /item/.test(call(CONN, { tool: 'log', kind: 'pantry', item: 'Eggs', to: 'gone' }).error) && H.Pantry.v[eggs][1] === 'Out');
+  const dr = vm.runInContext('drift_()', ctx);
+  ok('drift: a log kind whose Ripples row is missing fails the drift check; one that is there does not', dr.fails.some((f) => /log kind todo: the Ripples tab has no RP-05/.test(f)) && !dr.fails.some((f) => /log kind done/.test(f)), JSON.stringify(dr.fails));
+  const keepPkg = ctx.PACKAGE, seenWho = [];
+  ctx.PACKAGE = { logKinds: { stamp: { ripple: 'RP-06', run: (b, m) => { seenWho.push(m.who + '/' + m.scope); return b.n ? 'ok stamped ' + b.n : 'refused: no n'; } }, bad: { ripple: 'nope', run: () => 'ok' }, todo: { ripple: 'RP-06', run: () => 'ok hijacked' } } };
+  r = call(CONN, { tool: 'log', kind: 'stamp', n: 3 });
+  ok('log: a package kind runs in one call with the owner\'s key and names its Ripples row', r.ok && r.ripple === 'RP-06' && r.said === 'ok stamped 3' && /\/all$/.test(seenWho[0]), JSON.stringify(r) + seenWho);
+  ok('log: a package kind\'s refusal comes back as an error', call(CONN, { tool: 'log', kind: 'stamp' }).error === 'refused: no n');
+  ok('log: a package cannot replace a kit kind or add one without an RP ID', call(CONN, { tool: 'log', kind: 'bad' }).error === 'unknown kind' && !!call(CONN, { tool: 'log', kind: 'todo', text: 'Kit todo still' }).id && JSON.stringify(call(CONN, { tool: 'map' }).logKinds) === '{"todo":"RP-05","done":"RP-06","pantry":"RP-04","stamp":"RP-06"}');
+  ctx.PACKAGE = keepPkg;
+}
 const HAS_APPEND = /function cAppend_\(/.test(src);
 ok('Unknown tools are refused with the tool names', call(CONN, { tool: 'delete' }).tools.join() === (HAS_APPEND ? 'map,read,write,log,append' : 'map,read,write,log'));
 ok('After connector calls, the app still logs Run App', (E.write_(E.member_({ parameter: { k: APP } }), { action: 'todo', text: 'Call the vet' }), lastLog(H).Run === 'App'));
