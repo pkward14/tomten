@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '111'; // bump with version.txt on every release
+  const BUILD = '112'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -919,7 +919,11 @@
   // and if his voice has not started 1.5 s after an answer, his words show on screen instead.
   // Build 106 (PK 22:06: nothing heard, nothing seen): each step of a talk turn leaves a short trail in Memory through the
   // view report (source 'app tap'), so a failure on the iPhone can be read without the phone in hand
-  const trail = (step) => { try { if ((data && data.can || []).includes('view')) post({ action: 'view', view: 'slate', tapped: 'voice: ' + String(step).slice(0, 60), shown: ['build ' + BUILD] }).catch(() => {}); } catch (_) {} };
+  // CTO Dec 7: the trail is for finding where a talk turn fails; routine steps each became a NeoHippo Memory row (about
+  // five a turn, kept for good). Failures always go; routine steps only for the first 3 turns of each build on a device.
+  const TRAIL_FAIL = /fail|error|silent|no answer|nothing|refus|didn/i;
+  const trailOk = (step) => { if (TRAIL_FAIL.test(step)) return true; try { const k = 'life.trailN.' + BUILD, n = Number(localStorage.getItem(k) || 0); if (/^mic on/.test(step)) localStorage.setItem(k, String(n + 1)); return n < 3; } catch (_) { return false; } };
+  const trail = (step) => { try { if (trailOk(String(step)) && (data && data.can || []).includes('view')) post({ action: 'view', view: 'slate', tapped: 'voice: ' + String(step).slice(0, 60), shown: ['build ' + BUILD] }).catch(() => {}); } catch (_) {} };
   let voiceUnlocked = false;
   const gnomeSilent = () => { const b = $('slate-talk'); return !(b && b.classList.contains('speaking')); }; // the unlock word is silent; only cut Ragnar off mid-sentence
   // Build 111 (PK 22:55: 'We need a real voice'): the engine sends Ragnar's answer as a small MP3 (ElevenLabs) and one
@@ -1094,19 +1098,19 @@
     const direct = /^(show|pull up|bring up|put up|display|let me see|open up)\b/i.test(asked), offer = viewsOnOffer();
     const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local && direct && local.kind !== 'text' ? [visual(drawView(local, tapLocal))] : []);
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text); gnome('thinking');
-    let mems = [], rag = null;
+    let mems = [], rag = null, askFailed = false;
     if (can.includes('ask')) {
-      try { const t = String(await post({ action: 'ask', q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
+      try { const t = String(await post({ action: 'ask', q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; askFailed = true; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
     // p34: Ragnar read what came back and answers in his own words; the memories he used fold away under 'How I know'
-    const mv = memView(mems), sentence = rag ? rag.say : local ? local.say : mv ? (mems.length > 1 ? 'Here’s what I’ve dug up.' : clipT(mems[0].text, 160)) : 'I’ve got nothing on that. Nothing.';
+    const mv = memView(mems), sentence = rag ? rag.say : local ? local.say : mv ? (mems.length > 1 ? 'Here’s what I’ve dug up.' : clipT(mems[0].text, 160)) : askFailed ? 'Can’t reach my memory just now. Try me again in a minute.' : 'I’ve got nothing on that. Nothing.'; // CTO Dec 7: an engine error is not 'nothing'
     const used = rag ? mems.filter((x) => (rag.used || []).includes(x.id)) : [], how = rag && used.length ? (() => {
       const b = el('button', { type: 'button', class: 'slate-else slate-how', 'aria-expanded': 'false', text: 'How I know · ' + used.length + (used.length === 1 ? ' memory' : ' memories') });
       b.addEventListener('click', () => { b.replaceWith(drawView(memView(used))); }); return b; })() : null;
     const ragCard = rag && rag.answer && rag.answer !== rag.say ? drawView({ kind: 'text', title: 'Ragnar', text: rag.answer }) : null;
     const pic = mems.find((x) => driveId(x.link)), picCard = pic ? visual(drawView({ kind: 'photo', title: String(pic.when || '').slice(0, 10), link: pic.link, note: clipT(pic.text, 140) })) : null;
-    trail(rag ? 'answer received' : 'no answer from Ragnar');
+    trail(rag ? 'answer received' : askFailed ? 'ask failed' : 'no answer from Ragnar');
     // Ragnar's pick: a view on offer, or a memory's photo
     let pick = null;
     if (rag && rag.show) { const ph = /^photo\s+(\S+)/.exec(rag.show), m = ph && mems.find((x) => x.id === ph[1]);
@@ -1209,7 +1213,15 @@
     const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
     const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else out.textContent = ''; };
     const end = (r) => { finish(r); try { r.abort(); } catch (_) {} }; // the words are already in hand: let go of the mic at once so the speaker is free
+    // CTO Dec 7 (B-096: one ask box and a mic): on a phone there was no way to type. Hold the tomten (half a second)
+    // to type instead of talk: no second visible button (PK 15:43), and it works in a quiet room.
+    let pressT = null, pressed = false;
+    const pressEnd = () => clearTimeout(pressT);
+    b.addEventListener('pointerdown', () => { pressed = false; clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; if (rec) { const r0 = rec; idle(); try { r0.abort(); } catch (_) {} } typeOpen(''); trail('typed by hold'); }, 550); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, pressEnd));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
     b.addEventListener('click', () => {
+      if (pressed) { pressed = false; return; } // the hold already opened the box
       if (rec) { end(rec); return; }
       unlockVoice();
       if (!SR) { typeOpen(''); return; }
@@ -1218,7 +1230,7 @@
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
-      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); if (heard) end(r); else idle(); };
+      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) { alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); typeOpen(''); } if (heard) end(r); else idle(); };
       r.onend = () => { if (rec === r) end(r); };
       try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('mic on'); ceiling = setTimeout(() => end(r), 15000); } catch (err) { trail('mic start failed ' + (err && err.name || '')); out.textContent = 'The microphone didn’t start. Tap again.'; idle(); }
     });

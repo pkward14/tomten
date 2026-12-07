@@ -41,5 +41,19 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
   ok('tomten: 1.5 s after the last words it sends, though onend never fires; a greeting goes to Ragnar', posts.some((x) => x.action === 'ask' && x.q === 'Hi Ragnar') && !posts.some((x) => x.action === 'todo' && x.text === 'Hi Ragnar'), JSON.stringify(posts.slice(-3)));
   await g.evaluate((e) => e.click());
   ok('tomten: the next tap makes a fresh recognizer and listens again', (await p.evaluate(() => window.__sr.made)) === made0 + 2 && (await g.getAttribute('aria-pressed')) === 'true');
+  // CTO Dec 7 (B-096): a phone can type too: holding the tomten opens the box, and the hold does not start listening
+  await g.evaluate((e) => e.click()); // stop the listen above
+  const made1 = await p.evaluate(() => window.__sr.made);
+  await g.dispatchEvent('pointerdown'); await p.clock.runFor(700); await g.dispatchEvent('pointerup'); await g.evaluate((e) => e.click());
+  ok('tomten: holding it opens the type box and starts no recognizer', !(await p.locator('#slate-type').evaluate((e) => e.hidden)) && (await p.evaluate(() => window.__sr.made)) === made1, String(await p.evaluate(() => window.__sr.made)) + ' vs ' + made1);
+  await p.locator('#slate-type').evaluate((e) => { e.hidden = true; });
+  // the mic refused: the box opens so PK can still ask
+  await g.evaluate((e) => e.click()); await p.evaluate(() => window.__lastSR.onerror({ error: 'not-allowed' }));
+  ok('tomten: with the mic refused, the type box opens', !(await p.locator('#slate-type').evaluate((e) => e.hidden)));
+  // an engine error is not 'nothing': the slate says it cannot reach memory (the test engine answers a bare 'ok', which is no answer)
+  await p.evaluate(() => window.TomtenSlate.input('what did we do last christmas'));
+  await p.clock.runFor(500);
+  const said = await p.locator('#slate-say').textContent();
+  ok('tomten: an ask the engine cannot answer says so, not "nothing"', /reach my memory/.test(said) && posts.some((x) => x.action === 'ask' && /christmas/.test(x.q)), said);
   await b.close(); srv.close(); console.log(pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); srv.close(); process.exit(1); });
