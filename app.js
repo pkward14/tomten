@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '110'; // bump with version.txt on every release
+  const BUILD = '111'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -922,7 +922,31 @@
   const trail = (step) => { try { if ((data && data.can || []).includes('view')) post({ action: 'view', view: 'slate', tapped: 'voice: ' + String(step).slice(0, 60), shown: ['build ' + BUILD] }).catch(() => {}); } catch (_) {} };
   let voiceUnlocked = false;
   const gnomeSilent = () => { const b = $('slate-talk'); return !(b && b.classList.contains('speaking')); }; // the unlock word is silent; only cut Ragnar off mid-sentence
-  const unlockVoice = () => { if (voiceUnlocked || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceUnlocked = true; } catch (_) {} };
+  // Build 111 (PK 22:55: 'We need a real voice'): the engine sends Ragnar's answer as a small MP3 (ElevenLabs) and one
+  // audio element plays it. iOS lets a page play sound from script only on an element that a tap has already played,
+  // so each tap plays a moment of silence on it. A media element is also heard with the ringer off. No MP3 (no key, the
+  // daily cap, an error) or a refused play falls back to the device's own voice.
+  const ragAudio = (() => { try { const a = new Audio(); a.preload = 'auto'; a.setAttribute('playsinline', ''); return a; } catch (_) { return null; } })();
+  const SILENCE = (() => { const n = 800, b = new Uint8Array(44 + n), dv = new DataView(b.buffer), w = (o, t) => { for (let i = 0; i < t.length; i++) b[o + i] = t.charCodeAt(i); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w(36, 'data'); dv.setUint32(40, n, true); b.fill(128, 44);
+    let t = ''; b.forEach((c) => { t += String.fromCharCode(c); }); return 'data:audio/wav;base64,' + btoa(t); })();
+  let audioUnlocked = false, audioBusy = false;
+  const unlockAudio = () => { if (audioUnlocked || audioBusy || !ragAudio || slateQuiet()) return; try { ragAudio.src = SILENCE; const pr = ragAudio.play(); if (pr && pr.then) pr.then(() => { audioUnlocked = true; }).catch(() => {}); else audioUnlocked = true; } catch (_) {} };
+  const stopVoice = () => { try { if (ragAudio && audioBusy) { ragAudio.pause(); audioBusy = false; } } catch (_) {} };
+  const playVoice = (b64, s, then) => {
+    if (!b64 || !ragAudio || slateQuiet()) { speak(s, then); return; }
+    let done = false; const fall = (why) => { if (done) return; done = true; audioBusy = false; trail('his voice failed: ' + why); speak(s, then); };
+    try {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
+      document.body.classList.add('slate-words'); audioBusy = true;
+      ragAudio.onended = () => { if (done) return; done = true; audioBusy = false; gnome(''); if (then) then(); };
+      ragAudio.onerror = () => fall('audio error');
+      ragAudio.src = 'data:audio/mpeg;base64,' + b64;
+      const pr = ragAudio.play(); gnome('speaking');
+      if (pr && pr.then) pr.then(() => trail('spoke in his own voice')).catch((e) => fall(String(e && e.name || 'refused')));
+    } catch (e) { fall('threw'); }
+  };
+  const unlockVoice = () => { unlockAudio(); if (voiceUnlocked || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceUnlocked = true; } catch (_) {} };
   const speak = (s, then, again) => {
     if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; }
     let started = false;
@@ -1072,7 +1096,7 @@
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text); gnome('thinking');
     let mems = [], rag = null;
     if (can.includes('ask')) {
-      try { const t = String(await post({ action: 'ask', q, local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
+      try { const t = String(await post({ action: 'ask', q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
     // p34: Ragnar read what came back and answers in his own words; the memories he used fold away under 'How I know'
@@ -1093,7 +1117,7 @@
     // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
     const fv = local && direct ? Object.assign({}, local) : rag && rag.show && offer[rag.show] ? Object.assign({}, offer[rag.show]) : rag ? { kind: 'text', title: 'Ragnar', text: rag.answer } : mv; if (fv) { delete fv.to; delete fv.say; }
     if (fv && can.includes('show') && can.includes('here')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
-    speak(rag ? rag.say : local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain); // PK: 'I want to hear him respond'
+    playVoice(rag && rag.audio, rag ? rag.say : local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain); // PK: 'I want to hear him respond'
   }
   window.TomtenSlate = { input: (t) => slateInput(t, false), home: () => slateHome() }; // canary hook (slate-test)
 
@@ -1189,7 +1213,7 @@
       if (rec) { end(rec); return; }
       unlockVoice();
       if (!SR) { typeOpen(''); return; }
-      try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
+      stopVoice(); try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
       try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (_) {}
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();

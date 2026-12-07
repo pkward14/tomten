@@ -30,6 +30,7 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
         ragnar: /skylight/.test(body.q) ? { say: 'You filed a warranty claim on Dec 2. The roofers broke it, naturally.', answer: 'The skylight started leaking after the roof job, and you filed a warranty claim on Dec 2.', used: ['M-2'], sure: 'yes' }
           : /low on/.test(body.q) && (body.views || []).includes('pantry') ? { say: 'Oat milk is gone and eggs are low. Have a look.', show: 'pantry', used: [], sure: 'yes' }
           : /efficien/.test(body.q) && (body.views || []).includes('efficiency') ? { say: 'Eighty-five. Above target, for once.', show: 'efficiency', used: [], sure: 'yes' }
+          : /are you there/.test(body.q) ? { say: 'Fine. I am here.', answer: 'Fine. I am here.', used: [], sure: 'yes', show: '', audio: 'SUQzBA==' }
           : /^hi ragnar/i.test(body.q) ? { say: 'What now.', show: '', used: [], sure: 'yes' } : null }) });
       if (body.action === 'device') return rt.fulfill({ body: 'ok ' + 'a'.repeat(48) + ' https://backend.example/exec' });
       if (body.action === 'todo') return rt.fulfill({ body: /out of/.test(body.text) ? 'ok said: Oat milk is marked out on the Pantry.' : 'ok PK-cap-1' });
@@ -70,6 +71,15 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('mac: Enter asks Ragnar what was typed', posts.some((x) => x.action === 'ask' && /how are you/i.test(x.q || '')), JSON.stringify(posts.map((x) => x.action)));
     await p.keyboard.press('Escape'); ok('mac: Esc closes the box', await p.evaluate(() => document.getElementById('slate-type').hidden));
     ok('mac: no page errors', !errs.length, errs.join('; ')); await ctx.close();
+  }
+  { // a real voice (PK Dec 6 22:55): the engine's MP3 is played on one audio element; the words show too
+    const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
+    await p.evaluate(() => { window.__played = []; HTMLMediaElement.prototype.play = function () { window.__played.push(String(this.src).slice(0, 30)); return Promise.resolve(); }; });
+    await p.evaluate(() => window.TomtenSlate.input('are you there')); await p.waitForTimeout(600);
+    ok('voice: the ask says a voice is wanted', posts.some((x) => x.action === 'ask' && x.voice === true), JSON.stringify(posts.filter((x) => x.action === 'ask')));
+    ok('voice: Ragnar\'s MP3 is played', await p.evaluate(() => window.__played.some((x) => /^data:audio\/mpeg;base64,SUQz/.test(x))), JSON.stringify(await p.evaluate(() => window.__played)));
+    ok('voice: his words show as well', await p.evaluate(() => document.body.classList.contains('slate-words') && /Fine\. I am here\./.test(document.getElementById('slate-say').textContent)));
+    ok('voice: no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
   { // ask and tell: Talk is the only control; an answer takes over the whole slate (PK Dec 6 17:52)
     const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
