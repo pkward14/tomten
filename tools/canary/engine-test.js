@@ -60,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { readTouched_: typeof READ_TOUCHED_ === "object" ? READ_TOUCHED_ : null, readGenBump_: typeof readGenBump_ === "function" ? readGenBump_ : null, workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, speedDaily_: typeof speedDaily_ === "function" ? speedDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { bookChanged_: typeof bookChanged === "function" ? bookChanged : null, readTouched_: typeof READ_TOUCHED_ === "object" ? READ_TOUCHED_ : null, readGenBump_: typeof readGenBump_ === "function" ? readGenBump_ : null, workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, speedDaily_: typeof speedDaily_ === "function" ? speedDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -267,6 +267,13 @@ if (/READ_CACHE_SECONDS/.test(src)) {
     fresh(); E.write_(pkm, { action: 'todo', text: 'Old base to-do', private: true });
     const c4 = E.read_(pkm), pm4 = (c4.pantry || []).filter((r) => r.Item === 'Milk')[0] || {};
     ok('B-091 a stored read older than its life is never carried: the next read is full', pm4.Quantity === '5', JSON.stringify(pm4));
+    if (E.bookChanged_) { // B-091 1c: a change typed into a workbook marks that whole workbook changed
+      E.readGenBump_(); E.read_(pkm); HP.v[1][1] = '3'; fresh();
+      E.bookChanged_({ source: { getId: () => 'HOUSEHOLD_ID_xxxxxxxxxxxx' } });
+      const c5 = E.read_(pkm), pm5 = (c5.pantry || []).filter((r) => r.Item === 'Milk')[0] || {};
+      const hop = JSON.parse(store.get('readcarry') || '[]').pop() || { d: [] };
+      ok('B-091 a hand edit in a workbook (onChange) shows on the next read', pm5.Quantity === '3' && hop.d.indexOf('Household|*') !== -1, JSON.stringify(hop.d));
+    }
     HP.v[1] = milkRow;
     const T = books.PRIVATE_ID_xxxxxxxxxxxxxx.Tasks; T.v = T.v.filter((r) => ['Carry test to-do', 'Old base to-do'].indexOf(r[0]) === -1);
     E.readGenBump_();
