@@ -224,6 +224,12 @@ if (HAS_APPEND) {
     books.SYS.Releases.v.splice(n0); // leave Releases as the checks below expect it
   } else console.log('SKIP | Duplicate appends (this engine does not have the guard yet)');
   ok('append: formula columns are refused', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Pantry', set: { Item: 'Rice', 'Days left': '4' } }).error === 'formula columns');
+  if (/getRange\(1, 1, Math\.min\(n, 200\) \+ 1/.test(src)) { // Dec 7: a header-row ARRAYFORMULA owns its column (Runs L showed #REF! after a run typed into it)
+    H.Pantry.f['1:4'] = '={"Last 4";ARRAYFORMULA(IF(A2:A<>"",1,))}';
+    const hf = call(CONN, { tool: 'append', workbook: 'Household', tab: 'Pantry', set: { Item: 'Rice', 'Last 4': '9' } }), hw = call(CONN, { tool: 'write', workbook: 'Household', tab: 'Pantry', id: 'P-milk', set: { 'Last 4': '9' } });
+    delete H.Pantry.f['1:4'];
+    ok('append and write: a column whose header cell is an ARRAYFORMULA is refused as a formula column', hf.error === 'formula columns' && hw.error === 'formula columns' && H.Pantry.v[1][3] === '1234', JSON.stringify([hf, hw]));
+  } else console.log('SKIP | Header-row formula columns (this engine checks rows 2 and down only)');
   ok('append: a private fact never goes on the shared Household sheet', call(CONN, { tool: 'append', workbook: 'Household', tab: 'Admin', set: { Item: 'Gift', Visibility: 'Private' } }).error === 'refused');
   ok('append: Keys and Switches are refused', call(CONN, { tool: 'append', workbook: 'System', tab: 'Keys', set: { Who: 'me' } }).error === 'not on the map' && call(CONN, { tool: 'append', workbook: 'System', tab: 'Switches', set: { Switch: 'Assistant connector', 'On/Off': 'On' } }).error === 'refused' && books.SYS.Keys.v.length === (/function tell_\(/.test(src) ? 5 : 4));
   // Logs: Result and Landed on may be filled in later; Landed on only once; nothing else changes.
