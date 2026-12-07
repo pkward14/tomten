@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '100'; // bump with version.txt on every release
+  const BUILD = '101'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -909,7 +909,13 @@
     }]
   ];
   const ASKY = /\?\s*$|^(what|what's|whats|when|where|who|how|why|which|show|tell me|did|do|does|is|are|was|were|have|has|can|could|remind me|find|list|any|pull up|bring up)\b/i;
-  const speak = (s, then) => { if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; } try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); if (then) u.onend = () => then(); speechSynthesis.speak(u); } catch (_) { if (then) then(); } };
+  // Ragnar's voice (PK Dec 6 20:05: the phone's own voice): Apple's 'Grandpa' when the device has it, else the lowest
+  // English male voice it has, slowed and pitched down a little
+  let ragnarVoice = null;
+  const pickVoice = () => { try { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); ragnarVoice = vs.find((v) => /grandpa/i.test(v.name)) || vs.find((v) => /\b(rocko|fred|ralph|reed|eddy|daniel|aaron|arthur|gordon)\b/i.test(v.name)) || vs.find((v) => /male/i.test(v.name)) || null; } catch (_) { ragnarVoice = null; } };
+  try { if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener('voiceschanged', pickVoice); } } catch (_) {}
+  const speak = (s, then) => { if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; } try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8; if (then) u.onend = () => then(); speechSynthesis.speak(u); } catch (_) { if (then) then(); } };
+  const unlockVoice = () => { try { if (window.speechSynthesis && !slateQuiet()) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (_) {} }; // iOS speaks later only once a tap has spoken
   let slateListen = null; // set by Talk: listen again after an answer, as the glasses do
   const clipT = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : String(s));
   function slateGlance() { return window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null; }
@@ -1021,17 +1027,22 @@
     const local = askLocal(asked) || (q !== asked ? askLocal(q) : null), key = 'ask: ' + asked.slice(0, 40); slateAnswerKey = key; slateLast = q;
     const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local ? [drawView(local, tapLocal)] : []);
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text);
-    let mems = [];
+    let mems = [], rag = null;
     if (can.includes('ask')) {
-      try { const t = String(await post({ action: 'ask', q, shown: local ? local.kind + ': ' + local.title : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; } catch (_) { mems = []; }
+      try { const t = String(await post({ action: 'ask', q, shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
-    const mv = memView(mems), sentence = local ? local.say : mv ? (mems.length > 1 ? 'Here’s what I remember.' : clipT(mems[0].text, 160)) : 'I have nothing on that yet.';
-    slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, [...cards(), mv ? drawView(mv) : null, anyElse()], 0, text);
+    // p34: Ragnar read what came back and answers in his own words; the memories he used fold away under 'How I know'
+    const mv = memView(mems), sentence = rag ? rag.say : local ? local.say : mv ? (mems.length > 1 ? 'Here’s what I’ve dug up.' : clipT(mems[0].text, 160)) : 'I’ve got nothing on that. Nothing.';
+    const used = rag ? mems.filter((x) => (rag.used || []).includes(x.id)) : [], how = rag && used.length ? (() => {
+      const b = el('button', { type: 'button', class: 'slate-else slate-how', 'aria-expanded': 'false', text: 'How I know · ' + used.length + (used.length === 1 ? ' memory' : ' memories') });
+      b.addEventListener('click', () => { b.replaceWith(drawView(memView(used))); }); return b; })() : null;
+    const ragCard = rag && rag.answer && rag.answer !== rag.say ? drawView({ kind: 'text', title: 'Ragnar', text: rag.answer }) : null;
+    slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, rag ? [...cards(), ragCard, how, anyElse()] : [...cards(), mv ? drawView(mv) : null, anyElse()], 0, text);
     // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
-    const fv = local ? Object.assign({}, local) : mv; if (fv) { delete fv.to; delete fv.say; }
+    const fv = local ? Object.assign({}, local) : rag ? { kind: 'text', title: 'Ragnar', text: rag.answer } : mv; if (fv) { delete fv.to; delete fv.say; }
     if (fv && can.includes('show') && can.includes('here')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
-    if (spoken) speak(local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain);
+    speak(rag ? rag.say : local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain); // PK: 'I want to hear him respond'
   }
   window.TomtenSlate = { input: (t) => slateInput(t, false), home: () => slateHome() }; // canary hook (slate-test)
 
@@ -1113,6 +1124,7 @@
     const end = (r) => { try { r.stop(); } catch (_) {} finish(r); setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
     b.addEventListener('click', () => {
       if (rec) { end(rec); return; }
+      unlockVoice();
       if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
       try { speechSynthesis.cancel(); } catch (_) {}
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
