@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '108'; // bump with version.txt on every release
+  const BUILD = '109'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -928,11 +928,15 @@
     let started = false;
     try {
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); trail('spoke with ' + (ragnarVoice ? ragnarVoice.name : 'the default voice')); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
+      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); trail('spoke with ' + (ragnarVoice ? ragnarVoice.name : 'the default voice') + ', sound ' + (navigator.audioSession ? navigator.audioSession.type : 'unset')); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
       u.addEventListener('error', (e) => { const why = e && e.error || ''; gnome(''); trail('voice error ' + why + (again ? ' (second try)' : ''));
         // build 107 on the iPhone: the mic coming back on cut Ragnar off ('canceled') before a word was heard. Say it once more, with no mic.
         if (!again && /cancel|interrupt/.test(why)) setTimeout(() => speak(s, null, true), 600); else document.body.classList.add('slate-words'); });
       if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8;
+      // iOS keeps the sound in 'record' mode after the mic (quiet, through the earpiece, or not at all: PK 22:45, build 108,
+      // 'spoke' with nothing heard). Put it back on the speaker before he talks. Until PK has heard him, his words show too.
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
+      if (TOUCH) document.body.classList.add('slate-words');
       speechSynthesis.speak(u);
       setTimeout(() => { if (!started) { document.body.classList.add('slate-words'); gnome(''); trail('silent, voices ' + (speechSynthesis.getVoices() || []).length + ', unlocked ' + voiceUnlocked); } }, 1500);
     } catch (_) { document.body.classList.add('slate-words'); if (then) then(); }
@@ -1180,12 +1184,13 @@
     });
     const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
     const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else out.textContent = ''; };
-    const end = (r) => { finish(r); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
+    const end = (r) => { finish(r); try { r.abort(); } catch (_) {} }; // the words are already in hand: let go of the mic at once so the speaker is free
     b.addEventListener('click', () => {
       if (rec) { end(rec); return; }
       unlockVoice();
       if (!SR) { typeOpen(''); return; }
       try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
+      try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (_) {}
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
