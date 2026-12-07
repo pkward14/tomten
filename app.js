@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '107'; // bump with version.txt on every release
+  const BUILD = '108'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -923,18 +923,21 @@
   let voiceUnlocked = false;
   const gnomeSilent = () => { const b = $('slate-talk'); return !(b && b.classList.contains('speaking')); }; // the unlock word is silent; only cut Ragnar off mid-sentence
   const unlockVoice = () => { if (voiceUnlocked || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceUnlocked = true; } catch (_) {} };
-  const speak = (s, then) => {
+  const speak = (s, then, again) => {
     if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; }
     let started = false;
     try {
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); trail('spoke with ' + (ragnarVoice ? ragnarVoice.name : 'the default voice')); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
-      u.addEventListener('error', (e) => { gnome(''); document.body.classList.add('slate-words'); trail('voice error ' + (e && e.error || '')); });
+      u.addEventListener('error', (e) => { const why = e && e.error || ''; gnome(''); trail('voice error ' + why + (again ? ' (second try)' : ''));
+        // build 107 on the iPhone: the mic coming back on cut Ragnar off ('canceled') before a word was heard. Say it once more, with no mic.
+        if (!again && /cancel|interrupt/.test(why)) setTimeout(() => speak(s, null, true), 600); else document.body.classList.add('slate-words'); });
       if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8;
       speechSynthesis.speak(u);
       setTimeout(() => { if (!started) { document.body.classList.add('slate-words'); gnome(''); trail('silent, voices ' + (speechSynthesis.getVoices() || []).length + ', unlocked ' + voiceUnlocked); } }, 1500);
     } catch (_) { document.body.classList.add('slate-words'); if (then) then(); }
   };
+  const TOUCH = 'ontouchend' in document || navigator.maxTouchPoints > 0;
   let slateListen = null; // set by Talk: listen again after an answer, as the glasses do
   const clipT = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : String(s));
   function slateGlance() { return window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null; }
@@ -1036,7 +1039,9 @@
       const m = SLATE_GO.find((x) => x[0].test(nav[1])); if (m && has(m[1])) { slateHome(); go(m[1], true); return; }
     }
     const anyElse = () => null; // Ragnar asks by listening again, not with a line
-    const listenAgain = () => { if (spoken && slateListen && slateAnswerUntil > Date.now()) slateListen(); };
+    // On a phone or tablet the mic and the speaker fight over the sound: listening again by itself cut his answer off
+    // (PK 22:19, build 107: 'voice error canceled', 'mic error audio-capture'). There, PK taps the tomten to reply.
+    const listenAgain = () => { if (spoken && slateListen && !TOUCH && slateAnswerUntil > Date.now()) slateListen(); };
     if (SLATE_UP.test(text)) { // the glance: what the pool scores highest now (rules, habits, NeoHippo cards)
       const P = slatePool(), top = P.cards.slice(0, 4);
       const told = [P.say].concat(top.filter((c) => !c.mem && c.draw).map((c) => { const d = el('span', null, ...c.draw()); return d.textContent; })).concat(top.filter((c) => c.mem).map((c) => c.mem.title + ': ' + c.mem.text)).slice(0, 4).join('. ');
