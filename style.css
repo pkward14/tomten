@@ -308,3 +308,14 @@ body.answering .slate-say { transition: opacity .2s; }
 .v-text { margin: 0; font-size: 16px; line-height: 1.45; }
 .v-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
 
+
+/* K-104: a screen tomten takes over (#surface): nothing but the view, large, readable across a room */
+body.surface > *:not(#surface) { display: none !important; }
+body.surface { background: var(--bg); }
+#surface { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 3vh; padding: 6vh 6vw; text-align: center; cursor: default; }
+#surface .v-card { width: min(90vw, 1100px); text-align: left; font-size: clamp(18px, 2.4vw, 40px); padding: 3vh 3vw; }
+#surface .v-title { font-size: .6em; } #surface .v-big b { font-size: 2.4em; } #surface .v-spark { max-width: none; height: 18vh; } #surface .v-ring { width: 22vh; height: 22vh; }
+#surface .v-photo img { max-height: 70vh; }
+.surf-say { font-family: var(--serif); font-weight: 600; font-size: clamp(28px, 4.5vw, 72px); line-height: 1.15; margin: 0; max-width: 90vw; }
+.surf-clock { font-family: var(--serif); font-size: clamp(64px, 14vw, 220px); color: var(--muted); margin: 0; letter-spacing: -.02em; opacity: .55; }
+.surf-place { color: var(--muted); font-size: clamp(14px, 1.6vw, 24px); margin: 0; opacity: .6; }

@@ -10,7 +10,7 @@ const bl = []; for (let i = 0; i < 20; i++) bl.push({ 'Backlog ID': 'K-' + (200 
 const base = { at: today + 'T10:00:00', today, me: { who: 'Alex', scope: 'all', label: 'Alex phone' }, admin: [{ Item: 'Call the plumber', Status: 'Needs action', ID: 'PK-plumb', 'Who does it': 'You', Due: today }], projects: [], meals: [],
   pantry: [{ Item: 'Oat milk', Status: 'Out' }, { Item: 'Eggs', Status: 'Low' }, { Item: 'Rice', Status: 'In stock' }], schedule: [], sources: [], runs: [], friction: [], releases: [], members: [], balances: [],
   backlog: bl, health: [{ Date: today, Indicator: 'I20 Token efficiency', Value: '85' }], lists: [{ List: 'Screen', Value: 'tomten dev' }, { List: 'Indicator', Value: 'I20 Token efficiency', Target: '80' }],
-  screens: [home], can: ['view', 'ask', 'todo'] };
+  screens: [home], can: ['view', 'ask', 'todo', 'here', 'show', 'device'] };
 const mem = { taps: { pace: arr(0) }, asks: [], stats: { efficiency: { shown: 14, tapped: 0, ms: null }, pace: { shown: 14, tapped: 3, ms: 2100 } },
   cards: [{ key: 'memory: on this day', id: 'M-1', title: 'On this day, 3 years ago', text: 'Hiked Tilden with Neko', link: 'https://drive.google.com/file/d/abcdefghijkl/view', when: '2023-12-06', weight: 3 },
     { key: 'memory: today', id: 'M-2', title: 'About daycare, on today’s plan', text: 'Orinda Montessori is the first choice.', link: '', when: today, weight: 4 }] };
@@ -27,6 +27,7 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     await ctx.route('https://backend.example/**', (rt) => { const q = rt.request(); if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
       const body = JSON.parse(q.postData() || '{}'); posts.push(body);
       if (body.action === 'ask') return rt.fulfill({ body: 'ok ' + JSON.stringify({ mode: 'words', memories: /daycare/.test(body.q) ? [{ id: 'M-2', when: today + ' 08:00', text: 'Orinda Montessori is the first choice.', link: '' }] : [] }) });
+      if (body.action === 'device') return rt.fulfill({ body: 'ok ' + 'a'.repeat(48) + ' https://backend.example/exec' });
       if (body.action === 'todo') return rt.fulfill({ body: /out of/.test(body.text) ? 'ok said: Oat milk is marked out on the Pantry.' : 'ok PK-cap-1' });
       return rt.fulfill({ body: 'ok' }); });
     await p.goto('http://localhost:8798/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789'); await p.waitForTimeout(1500);
@@ -89,6 +90,43 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     await ask('open money');
     ok('"open <screen>" goes there by voice (money has no data here, so Today)', await p.evaluate(() => !document.getElementById('slate').offsetParent || document.getElementById('slate').hidden));
     ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
+  }
+  { // K-104: tomten follows PK. Phone commands, and the answer sent on to the screen where he is
+    const { p, ctx, errs, posts } = await open(Object.assign({}, base));
+    const ask = async (t) => { await p.evaluate((x) => window.TomtenSlate.input(x), t); await p.waitForTimeout(500); };
+    await ask("I'm in the kitchen");
+    ok('K-104: "I\'m in the kitchen" tells the engine where PK is', posts.some((x) => x.action === 'here' && x.place === 'kitchen'), JSON.stringify(posts.slice(-2)));
+    await ask('what are we low on?');
+    const sh = posts.filter((x) => x.action === 'show').pop();
+    ok('K-104: an answer follows PK to the screen in his room (the same view, data only, marked as the phone\'s echo)', sh && sh.follow === true && sh.echo === true && !sh.place && sh.view.kind === 'list' && !sh.view.to && /low or out/.test(sh.say), JSON.stringify(sh));
+    await ask('what are we low on on the office tv?');
+    const sh2 = posts.filter((x) => x.action === 'show').pop();
+    ok('K-104: "on the office TV" sends it to that screen and says so', sh2 && sh2.place === 'office' && sh2.follow === false && /On the office screen/.test(await p.evaluate(() => document.getElementById('slate-say').textContent)), JSON.stringify(sh2));
+    await ask('add a screen in the living room');
+    const dv = posts.filter((x) => x.action === 'device').pop(), card = await p.evaluate(() => document.getElementById('slate-lines').textContent);
+    ok('K-104: "add a screen in the living room" makes a show key and shows its link once', dv && dv.kind === 'show' && dv.place === 'Living Room' && /#surface&su=https%3A%2F%2Fbackend\.example%2Fexec&sk=a{48}/.test(card), JSON.stringify(dv) + ' ' + card);
+    await ask('stop following me');
+    ok('K-104: "stop following me"', posts.some((x) => x.action === 'here' && x.follow === false));
+    ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
+  }
+  { // K-104: a screen in surface mode
+    const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, colorScheme: 'dark' }), p = await ctx.newPage(), errs = [], hits = [];
+    p.on('pageerror', (e) => errs.push(String(e)));
+    let stg = { place: 'Living room', here: false, view: null };
+    await ctx.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    await ctx.route('https://backend.example/**', (rt) => { const u = new URL(rt.request().url()); hits.push(u.search); if (u.searchParams.get('api') === 'stage') { if (u.searchParams.get('here')) stg.here = true; return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(u.searchParams.get('k') === 'bad' ? { error: 'denied' } : stg) }); } return rt.fulfill({ status: 500, body: '' }); });
+    await p.goto('http://localhost:8798/#surface&su=' + encodeURIComponent('https://backend.example/exec') + '&sk=' + 's'.repeat(48)); await p.waitForTimeout(1200);
+    let t = await p.evaluate(() => document.getElementById('surface') && document.getElementById('surface').textContent);
+    ok('K-104 screen: idle is a clock and the place, nothing else of the app', /\d{1,2}:\d{2}/.test(t || '') && /Living room/.test(t) && await p.evaluate(() => [...document.body.children].filter((x) => x.id !== 'surface' && x.offsetParent).length === 0) && await p.evaluate(() => location.hash === '#surface' && localStorage.getItem('life.key') === null), t);
+    stg = { place: 'Living room', here: true, view: { kind: 'big', title: 'Flights to Miami', value: '312', unit: 'USD' }, say: 'Cheapest is 312 dollars.', id: 'v1' };
+    await p.waitForTimeout(3600); t = await p.evaluate(() => document.getElementById('surface').textContent);
+    ok('K-104 screen: a view sent here takes the whole screen within a few seconds', /Cheapest is 312 dollars/.test(t) && /Flights to Miami/.test(t) && /312/.test(t), t);
+    await p.mouse.click(600, 400); await p.waitForTimeout(400);
+    ok('K-104 screen: a tap says "I\'m here"', hits.some((h) => /here=1/.test(h)), hits.slice(-3).join(' '));
+    ok('K-104 screen: no sideways scroll at TV size', !(await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)));
+    await p.reload(); await p.waitForTimeout(1200);
+    ok('K-104 screen: it remembers itself after a reload (key kept on that device only)', /Cheapest|Flights|Living room/.test(await p.evaluate(() => (document.getElementById('surface') || {}).textContent || '')));
+    ok('no page errors (screen)', !errs.length, errs.join('; ')); await ctx.close();
   }
   // every renderer, light and dark, a phone width with no sideways scroll
   for (const scheme of ['light', 'dark']) {

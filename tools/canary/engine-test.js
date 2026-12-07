@@ -130,7 +130,7 @@ ok('K-071 household key cannot switch', E.write_(sj, { action: 'switch', name: '
 ok('K-071 bad value refused', E.write_(pk, { action: 'switch', name: 'Morning brief', to: 'maybe' }) === 'bad request');
 E.write_(pk, { action: 'seen' }); E.write_(pk, { action: 'seen' }); E.write_(sj, { action: 'seen' });
 ok('B-022 one open row per owner device per day; household use never recorded', books.SYS['App opens'].v.length === 2 && books.SYS['App opens'].v[1][2] === 'PK phone', JSON.stringify(books.SYS['App opens'].v));
-ok('B-022 only the owner\'s app reports opens', /^newkey(,pantry)?(,undo)?$/.test((E.read_(sj).can || []).join()) && /^switch,seen,newkey(,rhythm)?(,pantry)?(,undo)?(,block)?$/.test((E.read_(pk).can || []).join()));
+ok('B-022 only the owner\'s app reports opens', /^newkey(,pantry)?(,undo)?$/.test((E.read_(sj).can || []).join()) && /^switch,seen,newkey(,rhythm)?(,pantry)?(,undo)?(,device)?(,block)?$/.test((E.read_(pk).can || []).join()));
 // seen_ name collision (found Dec 4): the read path must keep the access record and never crash on a wrong key
 const opensBefore = books.SYS['App opens'].v.length;
 let denied; try { denied = E.lifeRead('cccccccccccccccc'); } catch (err) { denied = 'threw ' + err.message; }

@@ -949,6 +949,24 @@
     if (/^(home|back|never ?mind|cancel|clear|go home|that'?s all|no thanks|nothing)[.!]?$/i.test(text)) { slateHome(); return; }
     if (/^(quiet|be quiet|stop talking|don'?t talk|mute|text only|2d only|no voice)\b/i.test(text)) { store.set('life.slateQuiet', '1'); try { speechSynthesis.cancel(); } catch (_) {} slateMorph('Quiet. I’ll answer on screen only.', [], 6000, text); return; }
     if (/^(talk to me|speak|voice on|out loud|unmute|talk again)\b/i.test(text)) { store.del('life.slateQuiet'); slateMorph('I’ll answer out loud again.', [], 6000, text); say('I’ll answer out loud again.'); return; }
+    // K-104: tomten follows PK. Where he is, whether to follow, and making a screen or microphone for a place
+    let hm = /^(?:i'?m|i am|we'?re|we are)\s+(?:in|at)\s+(?:the\s+|my\s+)?(.+?)[.!]?$/i.exec(text);
+    if (hm && can.includes('here')) { try { await post({ action: 'here', place: hm[1] }); slateMorph('Got it. You’re in the ' + hm[1] + '.', [], 6000, text); say('Got it.'); } catch (e) { slateMorph('That didn’t work.', [], 6000, text); } load(true); return; }
+    if (/^(follow me|stop following me|don'?t follow me)\b/i.test(text) && can.includes('here')) {
+      const on = /^follow/i.test(text); await post({ action: 'here', follow: on }).catch(() => {});
+      const sent = on ? 'I’ll follow you to whatever screen is in the room you’re in.' : 'I’ll stay on your phone.'; slateMorph(sent, [], 8000, text); say(sent); return; }
+    hm = /^(?:add|set up|make|pair|connect)\s+(?:a\s+|this\s+|the\s+)?(screen|tv|display|tablet|monitor|microphone|mic|speaker)\s+(?:in|for|at)\s+(?:the\s+|my\s+)?(.+?)[.!]?$/i.exec(text);
+    if (hm && can.includes('device')) {
+      const kind = /mic|speaker/i.test(hm[1]) ? 'tell' : 'show', place = hm[2].replace(/\b\w/g, (c) => c.toUpperCase());
+      try {
+        const [, key, eng] = String(await post({ action: 'device', kind, place })).split(' ');
+        const link = kind === 'show' ? location.origin + location.pathname + '#surface&su=' + encodeURIComponent(eng || conn().url) + '&sk=' + key : key;
+        const share = () => { if (navigator.share) navigator.share({ title: 'tomten · ' + place, url: kind === 'show' ? link : undefined, text: kind === 'show' ? undefined : key }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {}); };
+        slateMorph(kind === 'show' ? 'Open this on the ' + place + ' screen.' : 'Here’s the ' + place + ' microphone’s key.', [drawView({ kind: 'text', title: kind === 'show' ? 'Tap to send it (AirDrop, Messages) · shown once' : 'Tap to copy · shown once', text: link }, share)], 120000, text);
+        load(true);
+      } catch (e) { slateMorph('That didn’t work: ' + String(e.message).replace(/^refused: /, ''), [], 8000, text); }
+      return;
+    }
     const nav = SLATE_NAV.exec(text);
     if (nav || /^(everything( else)?|all (the )?tabs|show (me )?everything)[.!]?$/i.test(text)) {
       if (!nav || /everything|tabs/i.test(nav[1])) { slateHome(); go('today', true); return; }
@@ -969,8 +987,10 @@
       } catch (e) { const why = 'That didn’t send.'; slateMorph(why, [drawView({ kind: 'text', title: String(e.message).replace(/^refused: /, ''), text })], 0, text); say(why); throw e; }
       return;
     }
-    const q = slateLast && SLATE_FOLLOW.test(text) ? slateLast + '. ' + text : text;
-    const local = askLocal(text) || (q !== text ? askLocal(q) : null), key = 'ask: ' + text.slice(0, 40); slateAnswerKey = key; slateLast = q;
+    const tgt = /^(.*)\b(?:on|to|in)\s+(?:the\s+|my\s+)?(\p{L}+(?: \p{L}+){0,3}?)\s+(?:tv|screen|display|monitor|tablet)\b(.*)$/iu.exec(text), place = tgt ? tgt[2] : '';
+    const asked = tgt ? (tgt[1] + ' ' + tgt[3]).replace(/\s+([?.!])/g, '$1').replace(/\s+/g, ' ').trim() : text;
+    const q = slateLast && SLATE_FOLLOW.test(asked) ? slateLast + '. ' + asked : asked;
+    const local = askLocal(asked) || (q !== asked ? askLocal(q) : null), key = 'ask: ' + asked.slice(0, 40); slateAnswerKey = key; slateLast = q;
     const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local ? [drawView(local, tapLocal)] : []);
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text);
     let mems = [];
@@ -979,7 +999,10 @@
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
     const mv = memView(mems), sentence = local ? local.say : mv ? (mems.length > 1 ? 'Here’s what I remember.' : clipT(mems[0].text, 160)) : 'I have nothing on that yet.';
-    slateMorph(sentence, [...cards(), mv ? drawView(mv) : null, anyElse()], 0, text);
+    slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, [...cards(), mv ? drawView(mv) : null, anyElse()], 0, text);
+    // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
+    const fv = local ? Object.assign({}, local) : mv; if (fv) { delete fv.to; delete fv.say; }
+    if (fv && can.includes('show')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
     if (spoken) speak(local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain);
   }
   window.TomtenSlate = { input: (t) => slateInput(t, false), home: () => slateHome() }; // canary hook (slate-test)
@@ -1037,7 +1060,7 @@
     $('slate-hello').textContent = 'Good ' + (h < 5 ? 'evening' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening') + (name ? ', ' + name : '') + '.';
     $('slate-say').textContent = 'What would you like to see?';
     // An assistant's view (show), on top until it ends
-    const sw = data.slateShow && data.slateShow.view, swUntil = data.slateShow && Date.parse(data.slateShow.until), swOn = sw && (!swUntil || swUntil > Date.now());
+    const sw = data.slateShow && !data.slateShow.echo && !data.slateShow.place && data.slateShow.view, swUntil = data.slateShow && Date.parse(data.slateShow.until), swOn = sw && (!swUntil || swUntil > Date.now());
     put('slate-show', swOn ? drawView(Object.assign({}, sw, { note: [sw.note, 'from ' + (data.slateShow.by || 'an assistant')].filter(Boolean).join(' · ') }), () => slateTap('show: ' + String(sw.title).slice(0, 40), '')) : null);
     // 'A screen shows only what needs a human' (Dec 5): the one thing that needs PK, as one quiet line
     let nb = null;
@@ -1534,6 +1557,40 @@
   themeSeg && themeSeg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { const t = b.dataset.themePick; if (t) store.set('tomten.theme', t); else store.del('tomten.theme'); paintTheme(); }));
   paintTheme();
   $('forget').addEventListener('click', () => { store.del('life.url'); store.del('life.key'); store.del('life.cache'); data = null; showSetup(); });
+
+  // ---------- K-104 (D-050): a screen tomten can take over ----------
+  // Open https://…/tomten/#surface&su=<engine>&sk=<screen key> on any TV, tablet or Mac: it remembers itself and shows
+  // only what PK sends to its place or what follows him there, asking the engine every few seconds over whatever network
+  // it is on. Idle, it is a clock. A tap says 'I'm here' (the view follows), unlocks sound and goes full screen.
+  if (hash.get('sk') && hash.get('su')) { store.set('life.surface.key', hash.get('sk')); store.set('life.surface.url', hash.get('su')); try { history.replaceState(null, '', location.pathname + '#surface'); } catch (_) {} }
+  if (/^#surface\b/.test(location.hash || '') && store.get('life.surface.key') && store.get('life.surface.url')) { runSurface(); return; }
+  function runSurface() {
+    const url = store.get('life.surface.url'), key = store.get('life.surface.key');
+    document.body.classList.add('surface'); document.title = 'tomten';
+    const root = el('main', { id: 'surface', 'aria-live': 'polite' }); document.body.append(root);
+    let lastId = null, idleSince = Date.now(), unlocked = false;
+    const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const paint = (st) => {
+      if (st && st.view) {
+        if (st.id === lastId) return; lastId = st.id; idleSince = 0;
+        root.replaceChildren(el('p', { class: 'surf-say', text: st.say || st.view.title }), drawView(st.view));
+        if (unlocked && st.say) speak(st.say); return;
+      }
+      lastId = ''; if (!idleSince) idleSince = Date.now();
+      root.replaceChildren(el('p', { class: 'surf-clock', text: clock() }), el('p', { class: 'surf-place', text: st && st.place ? st.place + (st.here ? ' · you’re here' : '') : '' }));
+    };
+    const tick = async (here) => {
+      try { const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'api=stage&k=' + encodeURIComponent(key) + (here ? '&here=1' : ''));
+        const st = await r.json(); if (st.error) { root.replaceChildren(el('p', { class: 'surf-say', text: 'This screen is switched off.' })); return; } paint(st); } catch (_) {}
+    };
+    const loop = async () => { if (document.visibilityState === 'visible') await tick(false); setTimeout(loop, idleSince && Date.now() - idleSince > 600000 ? 15000 : 3000); };
+    document.addEventListener('click', () => {
+      unlocked = true; tick(true);
+      try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (_) {}
+      try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (_) {}
+    });
+    paint(null); loop();
+  }
 
   if (installHint) {
     const mac = /Macintosh/.test(navigator.userAgent) && !('ontouchend' in document);
