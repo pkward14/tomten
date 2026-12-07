@@ -17,10 +17,10 @@ let pass = 0, fail = 0;
 const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((cond ? 'PASS | ' : 'FAIL | ') + name + (cond ? '' : ' | ' + (info || ''))); };
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
-  await ctx.route('https://backend.example/**', (rt) => rt.fulfill({ contentType: 'application/json', body: rt.request().method() === 'POST' ? 'ok' : JSON.stringify(sample) }));
+  const posts = []; await ctx.route('https://backend.example/**', (rt) => { if (rt.request().method() === 'POST') { try { posts.push(JSON.parse(rt.request().postData() || '{}')); } catch (_) {} } return rt.fulfill({ contentType: 'application/json', body: rt.request().method() === 'POST' ? 'ok' : JSON.stringify(Object.assign({}, sample, { can: ['ask', 'todo', 'view'] })) }); });
   await ctx.addInitScript(() => {
     window.__sr = { made: 0, stops: 0, aborts: 0 };
-    class FakeSR { constructor() { window.__sr.made++; } start() {} stop() { window.__sr.stops++; } abort() { window.__sr.aborts++; } } // like iOS: never fires onend
+    class FakeSR { constructor() { window.__sr.made++; window.__lastSR = this; } start() {} stop() { window.__sr.stops++; } abort() { window.__sr.aborts++; } } // like iOS: never fires onend
     window.SpeechRecognition = FakeSR; window.webkitSpeechRecognition = FakeSR;
   });
   const p = await ctx.newPage(); await p.clock.install();
@@ -33,5 +33,13 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
   await p.clock.runFor(1000); ok('a stuck recognizer is aborted', (await p.evaluate(() => window.__sr.aborts)) >= 1);
   await mic.evaluate((e) => e.click()); ok('a fresh tap starts a new recognizer', (await p.evaluate(() => window.__sr.made)) === 2 && /Listening/.test(await label()), await label());
   await p.clock.runFor(16000); ok('listening ends by itself after 15 s', (await label()) === 'Talk', await label());
+  // the slate's tomten (PK Dec 6 21:50: froze on iOS): a fresh recognizer each tap; 1.5 s of silence sends with no onend; a greeting goes to Ragnar, not the to-do list
+  const g = p.locator('#slate-talk'), made0 = await p.evaluate(() => window.__sr.made);
+  await g.evaluate((e) => e.click());
+  await p.evaluate(() => window.__lastSR.onresult({ results: [Object.assign([{ transcript: 'Hi Ragnar' }], { isFinal: false })] }));
+  await p.clock.runFor(1600); await p.clock.runFor(100);
+  ok('tomten: 1.5 s after the last words it sends, though onend never fires; a greeting goes to Ragnar', posts.some((x) => x.action === 'ask' && x.q === 'Hi Ragnar') && !posts.some((x) => x.action === 'todo' && x.text === 'Hi Ragnar'), JSON.stringify(posts.slice(-3)));
+  await g.evaluate((e) => e.click());
+  ok('tomten: the next tap makes a fresh recognizer and listens again', (await p.evaluate(() => window.__sr.made)) === made0 + 2 && (await g.getAttribute('aria-pressed')) === 'true');
   await b.close(); srv.close(); console.log(pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); srv.close(); process.exit(1); });

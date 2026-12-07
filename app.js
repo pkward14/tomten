@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '103'; // bump with version.txt on every release
+  const BUILD = '104'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -919,6 +919,8 @@
   let slateListen = null; // set by Talk: listen again after an answer, as the glasses do
   const clipT = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : String(s));
   function slateGlance() { return window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null; }
+  const VIEW_NAMES = ['pace', 'efficiency', 'pantry', 'today', 'to-dos', 'money', 'app speed']; // ASK_VIEWS in order
+  function viewsOnOffer() { const G = slateGlance(), out = {}; ASK_VIEWS.forEach(([, f], i) => { try { const v = f(G); if (v && v.kind !== 'text') out[VIEW_NAMES[i]] = v; } catch (_) {} }); return out; }
   function askLocal(text) { const G = slateGlance(); for (const [re, f] of ASK_VIEWS) if (re.test(text)) { try { const v = f(G); if (v) return v; } catch (_) {} } return null; }
   function memView(mems) {
     if (!mems.length) return null;
@@ -946,13 +948,13 @@
     clearTimeout(slateHomeTimer); slateHomeTimer = setTimeout(slateHome, hold || SLATE_HOLD_MS);
   }
   function slateHome() {
-    slateAnswerUntil = 0; slateAnswerKey = ''; slateLast = ''; clearTimeout(slateHomeTimer); document.body.classList.remove('answering', 'slate-visual'); gnome('');
+    slateAnswerUntil = 0; slateAnswerKey = ''; slateLast = ''; slateConvo = []; clearTimeout(slateHomeTimer); document.body.classList.remove('answering', 'slate-visual'); gnome('');
     if (data) renderSlate();
   }
   // Like the glasses in The Hayward Fault (PK Dec 6 18:15): it opens on a greeting and one question, answers by
   // taking over the whole view, says it plainly, then asks if there's anything else and listens again; a follow-up
   // ('what about last year?', 'no, earlier') builds on the last question. 'Quiet' answers on screen only.
-  let slateLast = '';
+  let slateLast = '', slateConvo = []; // p41: the conversation so far (cleared on 'never mind' or when the slate goes home)
   const slatePlaceNorm = (x) => String(x || '').toLowerCase().replace(/[’']s\b/g, '').replace(/\b(the|my|our|in|on|at|tv|telly|screen|display|monitor|tablet|ipad|mac|speaker)\b/g, ' ').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40); // same as the engine's pkPlace_
   const SLATE_FOLLOW = /^(and|also|what about|how about|more|earlier|later|before that|after that|then|no\b|not that|the one|show me more|older|newer|why)\b/i;
   const SLATE_UP = /^(what'?s up|anything( new)?|what'?s new|surprise me|catch me up|brief me|how are we doing|status|what matters( now)?|what needs me)\??[.!]?$/i;
@@ -1022,8 +1024,10 @@
       slateMorph(told, top.map((c) => { const n = slateCardEl(c, P); return c.mem && driveId(c.mem.link) ? visual(n) : n; }), 0, text); slateReport([P.sayKey].concat(top.map((c) => c.key)));
       speak(told, listenAgain); return;
     }
-    if (!ASKY.test(text) && !(slateLast && SLATE_FOLLOW.test(text))) { // a capture: the private list, through the same recognizer as before (B-095 3b)
-      slateMorph('Got it…', [], 0, text);
+    // PK Dec 6 21:50: everything goes to Ragnar unless it is plainly something to log ('Hi Ragnar' had become a to-do)
+    const CAPTURE = /^(add|put|remind me|remember( that| to)?|note( that)?|todo|to-?do|log|buy|book|schedule|cancel my|we'?re out|we are out|i'?m out|out of|low on|we'?re low|running low|used the last|i ate|i had|we had|ate |had |weigh-?in|weight |i weigh|drank|finished)\b/i;
+    if (CAPTURE.test(text) && !(slateLast && SLATE_FOLLOW.test(text))) { // a capture: the private list, through the same recognizer as before (B-095 3b)
+      slateMorph('Got it…', [], 0, text); gnome('thinking');
       try {
         const t = String(await post({ action: 'todo', text, private: true })), m = /^ok said: (.+)$/.exec(t), said = m ? m[1] : 'Got it. It’s on your list.';
         slateMorph(said, [], 15000, text); speak(said); load(true);
@@ -1034,11 +1038,13 @@
     const asked = tgt ? (tgt[1] + ' ' + tgt[3]).replace(/\s+([?.!])/g, '$1').replace(/\s+/g, ' ').trim() : text;
     const q = slateLast && SLATE_FOLLOW.test(asked) ? slateLast + '. ' + asked : asked;
     const local = askLocal(asked) || (q !== asked ? askLocal(q) : null), key = 'ask: ' + asked.slice(0, 40); slateAnswerKey = key; slateLast = q;
-    const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local && local.kind !== 'text' ? [visual(drawView(local, tapLocal))] : []);
+    // p41: a view shows at once only when PK asks to see something; otherwise Ragnar decides, from the views on offer
+    const direct = /^(show|pull up|bring up|put up|display|let me see|open up)\b/i.test(asked), offer = viewsOnOffer();
+    const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local && direct && local.kind !== 'text' ? [visual(drawView(local, tapLocal))] : []);
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text); gnome('thinking');
     let mems = [], rag = null;
     if (can.includes('ask')) {
-      try { const t = String(await post({ action: 'ask', q, local: !!local, shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
+      try { const t = String(await post({ action: 'ask', q, local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
     // p34: Ragnar read what came back and answers in his own words; the memories he used fold away under 'How I know'
@@ -1048,9 +1054,15 @@
       b.addEventListener('click', () => { b.replaceWith(drawView(memView(used))); }); return b; })() : null;
     const ragCard = rag && rag.answer && rag.answer !== rag.say ? drawView({ kind: 'text', title: 'Ragnar', text: rag.answer }) : null;
     const pic = mems.find((x) => driveId(x.link)), picCard = pic ? visual(drawView({ kind: 'photo', title: String(pic.when || '').slice(0, 10), link: pic.link, note: clipT(pic.text, 140) })) : null;
-    gnome(''); slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, rag ? [...cards(), picCard, ragCard, how] : [...cards(), picCard || (mv ? drawView(mv) : null)], 0, text);
+    // Ragnar's pick: a view on offer, or a memory's photo
+    let pick = null;
+    if (rag && rag.show) { const ph = /^photo\s+(\S+)/.exec(rag.show), m = ph && mems.find((x) => x.id === ph[1]);
+      if (m) pick = visual(drawView({ kind: 'photo', title: String(m.when || '').slice(0, 10), link: m.link, note: clipT(m.text, 140) }));
+      else if (offer[rag.show]) { const v = offer[rag.show]; pick = visual(drawView(v, () => slateTap('ragnar: ' + rag.show, v.to))); } }
+    slateConvo.push({ q: asked, a: sentence }); if (slateConvo.length > 6) slateConvo.shift();
+    gnome(''); slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, rag ? [...cards(), pick, ragCard, how] : [...cards(), picCard || (mv ? drawView(mv) : null)], 0, text);
     // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
-    const fv = local ? Object.assign({}, local) : rag ? { kind: 'text', title: 'Ragnar', text: rag.answer } : mv; if (fv) { delete fv.to; delete fv.say; }
+    const fv = local && direct ? Object.assign({}, local) : rag && rag.show && offer[rag.show] ? Object.assign({}, offer[rag.show]) : rag ? { kind: 'text', title: 'Ragnar', text: rag.answer } : mv; if (fv) { delete fv.to; delete fv.say; }
     if (fv && can.includes('show') && can.includes('here')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
     speak(rag ? rag.say : local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain); // PK: 'I want to hear him respond'
   }
@@ -1121,30 +1133,29 @@
     slateReport(['home: glasses'].concat(P.q0t ? ['next'] : []).concat(swOn ? ['show: ' + String(sw.title).slice(0, 40)] : []));
   }
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
-  (() => { // The tomten is the one button: tap it to listen; it sends by itself when you stop talking (or tap again).
-    // One recognizer for the whole session (PK Dec 6 21:36: don't ask for the microphone every time): browsers that
-    // keep the grant for an open page then ask once, not on every tap. No speech here: a text prompt instead, and
-    // 'Everything else' shows so the tabs stay reachable.
+  (() => { // The tomten is the one button: tap it to listen; it sends by itself 1.5 s after you stop talking (iOS in a
+    // Home Screen app often never fires onend, so silence, not onend, ends a turn), or tap again to send at once.
+    // A fresh recognizer each tap: iOS refuses to start one again once it has run (build 103 reused one and froze,
+    // PK 21:50). No speech here: a text prompt instead, and 'Everything else' shows so the tabs stay reachable.
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-hello'); if (!b) return;
     if (!SR && $('slate-more')) $('slate-more').hidden = false;
-    let R = null, on = false, heard = '', ceiling = null, session = 0;
-    const getR = () => { if (R || !SR) return R; R = new SR(); R.lang = navigator.language || 'en-US'; R.interimResults = true; R.continuous = false;
-      R.onresult = (e) => { if (!on) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim(); if (heard) out.textContent = '“' + heard + '”'; };
-      R.onerror = (e) => { if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it once in Settings and it stays on.'); heard = ''; idle(); };
-      R.onend = () => finish(session); return R; }; // made on the first tap, then reused
-    const idle = () => { on = false; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
-    const finish = (sid) => { if (!on || sid !== session) return; idle(); const text = heard; heard = ''; if (text) slateInput(text, true).catch(() => {}); };
-    const stop = () => { const sid = session; try { R.stop(); } catch (_) {} setTimeout(() => finish(sid), 700); };
+    let rec = null, heard = '', ceiling = null, quietT = null;
+    const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
+    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; if (text) slateInput(text, true).catch(() => gnome('')); };
+    const end = (r) => { finish(r); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
     b.addEventListener('click', () => {
-      if (on) { stop(); return; }
+      if (rec) { end(rec); return; }
       unlockVoice();
-      if (!getR()) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
+      if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
       try { speechSynthesis.cancel(); } catch (_) {}
-      heard = ''; session++; on = true;
-      try { R.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to stop'); gnome('listening'); ceiling = setTimeout(stop, 15000); }
-      catch (_) { try { R.abort(); } catch (__) {} idle(); }
+      const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
+      r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
+        if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
+      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); if (heard) end(r); else idle(); };
+      r.onend = () => { if (rec === r) end(r); };
+      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
     });
-    slateListen = () => { if (!on && SR) b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
+    slateListen = () => { if (!rec && SR) b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
   })();
 
   // ---------- Elevated projects (D-048, B-085) ----------

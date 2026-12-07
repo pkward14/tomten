@@ -27,7 +27,10 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     await ctx.route('https://backend.example/**', (rt) => { const q = rt.request(); if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(data) });
       const body = JSON.parse(q.postData() || '{}'); posts.push(body);
       if (body.action === 'ask') return rt.fulfill({ body: 'ok ' + JSON.stringify({ mode: 'words', memories: /daycare|skylight/.test(body.q) ? [{ id: 'M-2', when: today + ' 08:00', text: /skylight/.test(body.q) ? 'Warranty claim filed for the skylight leak.' : 'Orinda Montessori is the first choice.', link: '' }] : [],
-        ragnar: /skylight/.test(body.q) ? { say: 'You filed a warranty claim on Dec 2. The roofers broke it, naturally.', answer: 'The skylight started leaking after the roof job, and you filed a warranty claim on Dec 2.', used: ['M-2'], sure: 'yes' } : null }) });
+        ragnar: /skylight/.test(body.q) ? { say: 'You filed a warranty claim on Dec 2. The roofers broke it, naturally.', answer: 'The skylight started leaking after the roof job, and you filed a warranty claim on Dec 2.', used: ['M-2'], sure: 'yes' }
+          : /low on/.test(body.q) && (body.views || []).includes('pantry') ? { say: 'Oat milk is gone and eggs are low. Have a look.', show: 'pantry', used: [], sure: 'yes' }
+          : /efficien/.test(body.q) && (body.views || []).includes('efficiency') ? { say: 'Eighty-five. Above target, for once.', show: 'efficiency', used: [], sure: 'yes' }
+          : /^hi ragnar/i.test(body.q) ? { say: 'What now.', show: '', used: [], sure: 'yes' } : null }) });
       if (body.action === 'device') return rt.fulfill({ body: 'ok ' + 'a'.repeat(48) + ' https://backend.example/exec' });
       if (body.action === 'todo') return rt.fulfill({ body: /out of/.test(body.text) ? 'ok said: Oat milk is marked out on the Pantry.' : 'ok PK-cap-1' });
       return rt.fulfill({ body: 'ok' }); });
@@ -66,7 +69,9 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('Talk is the only control: no text box, no Everything else while speech works', await p.evaluate(() => !document.querySelector('#slate input, #slate form') && [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent).map((x) => x.className).join(',') === (window.webkitSpeechRecognition || window.SpeechRecognition ? 'slate-talk' : 'slate-talk,slate-more')));
     await ask('what are we low on?');
     let a = await body(); const q = posts.find((x) => x.action === 'ask');
-    ok('morph: a pantry question turns the slate into the low-or-out list, its sentence on top', /low or out: Oat milk, Eggs/.test(await say()) && /Low or out/.test(a) && /Oat milk/.test(a) && !/Rice/.test(a) && !/Pace/.test(a), (await say()) + ' | ' + a);
+    ok('p41: Ragnar answers a pantry question in his words and chooses to show the low-or-out list', /Oat milk is gone/.test(await say()) && /Low or out/.test(a) && /Oat milk/.test(a) && !/Rice/.test(a) && !/Pace/.test(a), (await say()) + ' | ' + a);
+    const last = posts.filter((x) => x.action === 'ask').pop();
+    ok('p41: the views on offer go with the question', last && (last.views || []).includes('pantry') && (last.views || []).includes('today') === false, JSON.stringify(last && last.views));
     ok('2b: the ask goes to the engine (recall first, remembered there) naming what the app drew', q && q.q === 'what are we low on?' && q.shown === 'list: Low or out (2 low or out: Oat milk, Eggs.)', JSON.stringify(q));
     await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await p.waitForTimeout(300);
     ok('morph: the answer holds the screen (a re-render does not wipe it)', /Low or out/.test(await body()));
@@ -76,6 +81,11 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     await ask('how is efficiency?');
     ok('3: efficiency answers with the ring renderer', await p.locator('#slate-lines svg.v-ring').count() === 1);
     ok('what PK said shows above the answer', /“how is efficiency\?”/.test(await p.evaluate(() => document.getElementById('slate-hello').textContent)));
+    await ask('hi ragnar'); await ask('what are we low on?');
+    const h2 = posts.filter((x) => x.action === 'ask').pop();
+    ok('p41: the conversation so far goes with each turn', h2 && (h2.history || []).some((x) => /hi ragnar/i.test(x.q) && x.a === 'What now.'), JSON.stringify(h2 && h2.history));
+    await ask('never mind'); await ask('is the moon made of cheese?');
+    ok('p41: "never mind" starts a fresh conversation', ((posts.filter((x) => x.action === 'ask').pop() || {}).history || []).length === 0);
     await ask('what do we know about daycare?'); await ask('what about last year?');
     const fq = posts.filter((x) => x.action === 'ask').pop();
     ok('glasses: a follow-up builds on the last question', fq && fq.q === 'what do we know about daycare?. what about last year?', JSON.stringify(fq));
@@ -102,7 +112,7 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('K-104: "I\'m in the kitchen" tells the engine where PK is', posts.some((x) => x.action === 'here' && x.place === 'kitchen'), JSON.stringify(posts.slice(-2)));
     await ask('what are we low on?');
     const sh = posts.filter((x) => x.action === 'show').pop();
-    ok('K-104: an answer follows PK to the screen in his room (the same view, data only, marked as the phone\'s echo)', sh && sh.follow === true && sh.echo === true && !sh.place && sh.view.kind === 'list' && !sh.view.to && /low or out/.test(sh.say), JSON.stringify(sh));
+    ok('K-104: an answer follows PK to the screen in his room (the same view, data only, marked as the phone\'s echo)', sh && sh.follow === true && sh.echo === true && !sh.place && sh.view.kind === 'list' && !sh.view.to && /Oat milk is gone/.test(sh.say), JSON.stringify(sh));
     await ask('what are we low on on the office tv?');
     const sh2 = posts.filter((x) => x.action === 'show').pop();
     ok('K-104: "on the office TV" sends it to that screen and says so', sh2 && sh2.place === 'office' && sh2.follow === false && /On the office screen/.test(await p.evaluate(() => document.getElementById('slate-say').textContent)), JSON.stringify(sh2));
