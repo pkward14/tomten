@@ -19,7 +19,17 @@ bad = [f'{k} is {x}, version.txt is {v}' for k, x in got.items() if x != v]
 # only PK's dev board, which build_owner_app.py strips (B-052, Dec 5): those two must agree with each other and never be
 # ahead of the app; trailing is a WARN so a dev-board build no longer forces a kit release or a stale app.js BUILD.
 kb = re.search(r"const KIT_APP_BUILD = '?(\d+)'?", gs).group(1); lb = str(latest['app_build'])
-if kb != lb: bad.append(f'latest.json app_build is {lb}, kit KIT_APP_BUILD is {kb}')
+kv = re.search(r"const KIT_VERSION = '([\d.]+)'", gs).group(1)
+def _vt(x): return tuple(int(n) for n in str(x).split('.')[:3])
+# D-142 (PK, Dec 6): until the clone, Night Shift keeps the kit current in the repo (embeds the newest app, cuts the
+# version) but publishes nothing, so site/latest.json stays on the last published release. A kit cut AHEAD of
+# latest.json (newer version and newer embedded build) is that unpublished cut: a WARN, not a failure. latest.json
+# ahead of the kit, or a build mismatch on the same version, still fails.
+unpublished = _vt(kv) > _vt(latest['version']) and int(kb) > int(lb)
+if unpublished:
+  print(f"WARN: kit {kv} (app build {kb}) is cut but not published; latest.json still announces {latest['version']} (app build {lb}) (D-142: publish nothing until the clone)")
+  if int(kb) > int(v): bad.append(f'kit KIT_APP_BUILD {kb} is ahead of version.txt {v}')
+elif kb != lb: bad.append(f'latest.json app_build is {lb}, kit KIT_APP_BUILD is {kb}')
 elif int(kb) > int(v): bad.append(f'kit KIT_APP_BUILD {kb} is ahead of version.txt {v}')
 elif kb != v:
   # Night Shift, Dec 5 (K-102): don't assume the trailing builds were dev-board only; prove it. Build the owner edition
@@ -37,11 +47,9 @@ elif kb != v:
 for tag in ('style.css', 'app.js'):
   a = re.search(tag.replace('.', r'\.') + r'\?v=(\d+)', idx); b = re.search(tag.replace('.', r'\.') + r'\?v=(\d+)', sw)
   if not a or not b or a.group(1) != b.group(1): bad.append(f'{tag} ?v tag differs between index.html and sw.js')
-kv = re.search(r"const KIT_VERSION = '([\d.]+)'", gs).group(1)
-if latest['version'] != kv: bad.append(f"latest.json version is {latest['version']}, kit is {kv}")
+if latest['version'] != kv and not unpublished: bad.append(f"latest.json version is {latest['version']}, kit is {kv}")
 # K-094: a release on 1.4.0 or later promises updates by chat; without update_url and update_sha256 the kit falls back
 # to the browser once. A warning, not a failure, until the first signed update is published (A-tomten-update-host).
-def _vt(x): return tuple(int(n) for n in str(x).split('.')[:3])
 if _vt(latest['version']) >= (1, 4, 0) and not (latest.get('update_url') and latest.get('update_sha256')):
   print(f"WARN: latest.json {latest['version']} has no update_url/update_sha256: owners on 1.4.0+ get the browser update until the first signed release")
 # K-023 (D-065 point 2): one rulebook plus an overlay. When the kit engine sits in a tomten-kit checkout, every core file
