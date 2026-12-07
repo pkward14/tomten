@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '96'; // bump with version.txt on every release
+  const BUILD = '97'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1002,7 +1002,7 @@
     slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, [...cards(), mv ? drawView(mv) : null, anyElse()], 0, text);
     // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
     const fv = local ? Object.assign({}, local) : mv; if (fv) { delete fv.to; delete fv.say; }
-    if (fv && can.includes('show')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
+    if (fv && can.includes('show') && can.includes('here')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
     if (spoken) speak(local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain);
   }
   window.TomtenSlate = { input: (t) => slateInput(t, false), home: () => slateHome() }; // canary hook (slate-test)
