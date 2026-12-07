@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '115'; // bump with version.txt on every release
+  const BUILD = '117'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1295,7 +1295,10 @@
     const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
     const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); const wasAuto = autoTurn; autoTurn = false;
       if (text && /^(that'?s all|that'?s it|bye|goodbye|thanks,? that'?s all|stop|end|we'?re done|i'?m done|no thanks|nothing)[.!]?$/i.test(text)) { out.textContent = ''; slateHome(); return; } // he ended the live conversation
-      if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else { out.textContent = wasAuto ? '' : ''; } };
+      // PK Dec 7 09:01: the mic that reopens by itself heard one stray word ('What') and sent it as a new question. A turn
+      // PK did not tap for must be at least two words, or a plain short reply, to count.
+      if (text && wasAuto && text.trim().split(/\s+/).length < 2 && !/^(yes|no|yeah|yep|nope|ok|okay|sure|why|how|when|where|who|more|again|repeat|continue|thanks)[.!?]?$/i.test(text.trim())) { trail('ignored a stray word'); out.textContent = ''; return; }
+      if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else { out.textContent = ''; } };
     const end = (r) => { finish(r); try { r.abort(); } catch (_) {} }; // the words are already in hand: let go of the mic at once so the speaker is free
     // CTO Dec 7 (B-096: one ask box and a mic): on a phone there was no way to type. Hold the tomten (half a second)
     // to type instead of talk: no second visible button (PK 15:43), and it works in a quiet room.
