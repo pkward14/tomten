@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '96'; // bump with version.txt on every release
+  const BUILD = '97'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1079,7 +1079,11 @@
     const idle = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = 'Talk'; };
     const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; if (text) slateInput(text, true).catch(() => {}); };
     const end = (r) => { try { r.stop(); } catch (_) {} finish(r); setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
-    b.addEventListener('click', () => {
+    b.addEventListener('click', (ev) => {
+      // PK Dec 6 19:20 ('heard me once then not again'): after an answer the glasses start listening on their own, but
+      // iOS gives a recognizer started without a tap no microphone, and his next tap only stopped that deaf one. Now a
+      // real tap on a self-started listen that has heard nothing throws it away and listens afresh from the tap.
+      if (rec && rec.__auto && ev && ev.isTrusted && !heard) { const old = rec; rec = null; clearTimeout(ceiling); try { old.abort(); } catch (_) {} }
       if (rec) { end(rec); return; }
       if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
       try { speechSynthesis.cancel(); } catch (_) {}
@@ -1089,7 +1093,7 @@
       r.onend = () => finish(r);
       try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening…'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
     });
-    slateListen = () => { if (!rec && SR) b.click(); }; // after an answer the glasses listen again; a browser that refuses without a tap just waits for one
+    slateListen = () => { if (!rec && SR) { b.click(); if (rec) rec.__auto = true; } }; // after an answer the glasses listen again; a browser that refuses without a tap just waits for one
   })();
 
   // ---------- Elevated projects (D-048, B-085) ----------
