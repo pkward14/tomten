@@ -4,11 +4,7 @@
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs'), http = require('http');
 const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
-<<<<<<< Updated upstream
 const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(); // local date: the UTC one is tomorrow after 4 PM Pacific
-=======
-const today = ((d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date()); // local date, as the browser sees it (the UTC date failed every evening in Pacific time)
->>>>>>> Stashed changes
 const todo = (Item, ID) => ({ Item, Category: 'To-do', For: 'Alex', Due: today, Status: 'Needs action', 'Next step': 'x', ID, Visibility: 'Household', 'Who does it': 'You' });
 const sample = { at: today + 'T10:00:00', today, me: { who: 'Alex', code: 'AB', scope: 'all', label: 'Alex phone' },
   admin: [todo('Book the plumber', 'H-plumber'), todo('Return the drill', 'H-drill')], projects: [], meals: [], pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'Low' }], balances: [], schedule: [],
