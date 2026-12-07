@@ -54,6 +54,8 @@ const srv = http.createServer((q, r) => {
     await ctx.route('https://backend.example/**', (rt) => rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) }));
     await ctx.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
     const p = await ctx.newPage();
+    // B-090's Today check needs the day's own plan, which the app shows only before evening (after that Today shows tomorrow): pin the clock to 10 AM so the check does not depend on when the canary runs
+    if (scheme === 'light' && part === 'morning') await p.clock.setFixedTime(new Date(today + 'T10:00:00'));
     await p.goto('http://localhost:8765/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
     await p.waitForTimeout(1500);
     const screens = await p.$$eval('section.screen', (s) => s.map((x) => x.id));
