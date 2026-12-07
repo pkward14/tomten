@@ -448,6 +448,13 @@ if (/function tell_\(/.test(src)) { // B-095 step 1 (D-050): a device key that m
       ok('app box: "we are out of oat milk" marks the Pantry row Out and answers "ok said: <sentence>", adding no to-do', w1 === 'ok said: Oat milk is marked out on the Pantry.' && st() === 'Out' && P.Tasks.v.length === nA && H.Admin.v.length === hA, w1 + ' ' + st());
       const w2 = E.write_(appM, { action: 'todo', text: 'out of oat milk', now: true }), w3 = E.write_(appM, { action: 'todo', text: 'out of saffron' });
       ok('app box: a to-do for today stays a to-do whatever its words, and an item the Pantry lacks is added as before', /^ok /.test(w2) && !/said/.test(w2) && /^ok /.test(w3) && !/said/.test(w3) && P.Tasks.v.length + H.Admin.v.length === nA + hA + 2, w2 + ' | ' + w3);
+      if (/one name holding them as whole words/.test(src)) { // long Pantry names match by whole words when only one holds them
+        H.Pantry.v.push(['Organic bananas', 'In stock', 'P-ban', '', ''], ['365 oat milk barista', 'In stock', 'P-oat2', '', '']);
+        const st2 = (id) => H.Pantry.v.find((x) => x[2] === id)[1], n2 = P.Tasks.v.length + H.Admin.v.length;
+        const w4 = E.write_(appM, { action: 'todo', text: "we're out of bananas" }), w5 = E.write_(appM, { action: 'todo', text: 'out of milk barista' }), w6 = E.write_(appM, { action: 'todo', text: 'low on milk' });
+        ok('app box: "out of bananas" finds the one Pantry name holding the word (Organic bananas); an exact name still wins; two names holding it go on the list', w4 === 'ok said: Organic bananas is marked out on the Pantry.' && st2('P-ban') === 'Out' && /365 oat milk barista is marked out/.test(w5) && !/said/.test(w6) && P.Tasks.v.length + H.Admin.v.length === n2 + 1, [w4, w5, w6].join(' | '));
+        H.Pantry.v = H.Pantry.v.filter((x) => x[2] !== 'P-ban' && x[2] !== 'P-oat2'); P.Tasks.v.length = nA; H.Admin.v.length = hA;
+      }
       P.Tasks.v.length = nA; H.Admin.v.length = hA;
     }
     H.Pantry.v.find((x) => x[2] === 'P-oat-milk')[1] = was; P.Tasks.v.length = nT;
