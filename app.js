@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '114'; // bump with version.txt on every release
+  const BUILD = '115'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1126,7 +1126,9 @@
     const anyElse = () => null; // Ragnar asks by listening again, not with a line
     // On a phone or tablet the mic and the speaker fight over the sound: listening again by itself cut his answer off
     // (PK 22:19, build 107: 'voice error canceled', 'mic error audio-capture'). There, PK taps the tomten to reply.
-    const listenAgain = () => { if (spoken && slateListen && !TOUCH && slateAnswerUntil > Date.now()) slateListen(); };
+    // PK Dec 7 08:24: 'Needs to run continuously til someone ends the live convo': after every spoken answer the mic opens again, on
+    // phones too, until he says he's done ('that's all', 'bye') or says nothing for one turn
+    const listenAgain = () => { if (spoken && slateListen && slateAnswerUntil > Date.now()) slateListen(true); };
     if (SLATE_UP.test(text)) { // the glance: what the pool scores highest now (rules, habits, NeoHippo cards)
       const P = slatePool(), top = P.cards.slice(0, 4);
       const told = [P.say].concat(top.filter((c) => !c.mem && c.draw).map((c) => { const d = el('span', null, ...c.draw()); return d.textContent; })).concat(top.filter((c) => c.mem).map((c) => c.mem.title + ': ' + c.mem.text)).slice(0, 4).join('. ');
@@ -1150,10 +1152,10 @@
     // p41: a view shows at once only when PK asks to see something; otherwise Ragnar decides, from the views on offer
     const direct = /^(show|pull up|bring up|put up|display|let me see|open up)\b/i.test(asked), offer = viewsOnOffer();
     const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local && direct && local.kind !== 'text' ? [visual(drawView(local, tapLocal))] : []);
-    slateMorph(local ? local.say : 'Looking…', cards(), 0, text); gnome('thinking');
+    slateMorph(local && direct ? local.say : 'Looking…', cards(), 0, text); gnome('thinking'); // PK Dec 7 08:24: a phone-side guess shown first ('13 blocks today' for food) made no sense
     let mems = [], rag = null, askFailed = false;
     let streamed = false; // B-112: the answer came from ragnar-ask (its sound is already queued)
-    const askBody = { q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' };
+    const askBody = { q: data.askUrl && !HOSTED ? asked : q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' };
     if (can.includes('ask') && data.askUrl && !HOSTED) {
       voiceQReset(); let words = '';
       try {
@@ -1165,7 +1167,7 @@
           else if (ev === 'reset') { words = ''; $('slate-say').textContent = 'Looking…'; }
           else if (ev === 'audio' && x.b64) voiceQAdd(x.b64);
         });
-        rag = d && d.say ? d : null; streamed = true;
+        rag = d && d.say ? d : null; streamed = !!rag; if (!rag) { trail('stream empty' + (d && d.skipped ? ': ' + d.skipped : '')); voiceQReset(); }
       } catch (e) { trail('stream failed: ' + String(e && e.message || e).slice(0, 40)); voiceQReset(); mems = []; rag = null; streamed = false; }
     }
     if (can.includes('ask') && !streamed) {
@@ -1280,7 +1282,7 @@
     // PK 21:50). No speech here: a text prompt instead, and 'Everything else' shows so the tabs stay reachable.
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-hello'); if (!b) return;
     if (!SR && $('slate-more')) $('slate-more').hidden = false;
-    let rec = null, heard = '', ceiling = null, quietT = null;
+    let rec = null, heard = '', ceiling = null, quietT = null, autoTurn = false;
     // On a Mac (or any keyboard): Space talks, any letter opens a box to type to Ragnar, Enter sends, Esc closes.
     // A browser with no speech (Firefox) gets the box on tap. Same path as talking, so he answers out loud the same.
     const box = $('ask-input'), typeOpen = (c) => { box.value = c || ''; box.focus(); }; // build 113: the one ask box, on every screen
@@ -1291,7 +1293,9 @@
       else if (e.key.length === 1 && /\S/.test(e.key)) { e.preventDefault(); typeOpen(e.key); }
     });
     const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
-    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else out.textContent = ''; };
+    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); const wasAuto = autoTurn; autoTurn = false;
+      if (text && /^(that'?s all|that'?s it|bye|goodbye|thanks,? that'?s all|stop|end|we'?re done|i'?m done|no thanks|nothing)[.!]?$/i.test(text)) { out.textContent = ''; slateHome(); return; } // he ended the live conversation
+      if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else { out.textContent = wasAuto ? '' : ''; } };
     const end = (r) => { finish(r); try { r.abort(); } catch (_) {} }; // the words are already in hand: let go of the mic at once so the speaker is free
     // CTO Dec 7 (B-096: one ask box and a mic): on a phone there was no way to type. Hold the tomten (half a second)
     // to type instead of talk: no second visible button (PK 15:43), and it works in a quiet room.
@@ -1310,12 +1314,12 @@
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
-      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) { alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); typeOpen(''); } if (heard) end(r); else idle(); };
+      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (autoTurn && /not-allowed|service-not-allowed/.test(e.error || '')) { autoTurn = false; idle(); out.textContent = 'Tap me to keep talking.'; return; } if (/not-allowed|service-not-allowed/.test(e.error || '')) { alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); typeOpen(''); } if (heard) end(r); else idle(); };
       r.onend = () => { if (rec === r) end(r); };
       askWarm(); // B-112: wake ragnar-ask while PK talks
-      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('mic on'); ceiling = setTimeout(() => end(r), 15000); } catch (err) { trail('mic start failed ' + (err && err.name || '')); out.textContent = 'The microphone didn’t start. Tap again.'; idle(); }
+      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('mic on'); ceiling = setTimeout(() => end(r), autoTurn ? 8000 : 15000); } catch (err) { trail('mic start failed ' + (err && err.name || '')); if (autoTurn) { autoTurn = false; out.textContent = 'Tap me to keep talking.'; idle(); return; } out.textContent = 'The microphone didn’t start. Tap again.'; idle(); }
     });
-    slateListen = () => { if (!rec && SR) b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
+    slateListen = (auto) => { if (rec || !SR) return; autoTurn = !!auto; b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
   })();
 
   // ---------- Elevated projects (D-048, B-085) ----------
