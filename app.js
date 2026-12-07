@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '97'; // bump with version.txt on every release
+  const BUILD = '98'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -952,17 +952,41 @@
     // K-104: tomten follows PK. Where he is, whether to follow, and making a screen or microphone for a place
     let hm = /^(?:i'?m|i am|we'?re|we are)\s+(?:in|at)\s+(?:the\s+|my\s+)?(.+?)[.!]?$/i.exec(text);
     if (hm && can.includes('here')) { try { await post({ action: 'here', place: hm[1] }); slateMorph('Got it. You’re in the ' + hm[1] + '.', [], 6000, text); say('Got it.'); } catch (e) { slateMorph('That didn’t work.', [], 6000, text); } load(true); return; }
+    if (/^(i'?m (heading |going )?out|i'?m leaving|leaving( now)?|i left|heading out)\b/i.test(text) && can.includes('here')) { await post({ action: 'here', away: true }).catch(() => {}); slateMorph('Got it. Nothing follows you until you’re back.', [], 6000, text); say('Got it.'); return; }
+    // The devices: list them, switch one off (the key stops at once; two words, like the System screen's two taps)
+    const devs = () => (data.access || []).filter((k) => (k.scope === 'show' || k.scope === 'tell') && /^active$/i.test(String(k.status || '')));
+    if (/^(what|which|list|show( me)?)\s+(my\s+|the\s+)?(screens|devices|displays|tvs|microphones|mics|tags|sensors)\b|^(my\s+)?(screens|devices)\??$/i.test(text) && data.access) {
+      const d = devs(), ago = (t) => (t ? 'last seen ' + t : 'not used yet');
+      slateMorph(d.length ? d.length + (d.length === 1 ? ' device.' : ' devices.') : 'No screens or microphones yet. Say “add a screen in the living room”.',
+        d.length ? [drawView({ kind: 'list', title: 'Your devices', items: d.map((k) => ({ text: k.key + (k.scope === 'show' ? ' screen' : ' microphone or tag'), sub: ago(k.last) })) }), el('p', { class: 'slate-else', text: 'Say “switch off the ' + d[0].key + ' ' + (d[0].scope === 'show' ? 'screen' : 'microphone') + '” to stop one.' })] : [], 0, text);
+      return;
+    }
+    hm = /^(?:switch off|turn off|remove|forget|disconnect|unpair)\s+(?:the\s+|my\s+)?(.+?)\s+(screen|tv|display|tablet|monitor|microphone|mic|speaker|tag|sensor|button|shortcut)[.!]?$/i.exec(text);
+    if (hm && can.includes('revoke')) {
+      const want = hm[1].toLowerCase().trim(), kind = /screen|tv|display|tablet|monitor/i.test(hm[2]) ? 'show' : 'tell';
+      const hit = devs().filter((k) => k.scope === kind && String(k.key).toLowerCase() === want);
+      if (hit.length !== 1) { slateMorph('I can’t find the ' + hm[1] + ' ' + hm[2] + '.', [], 8000, text); say('I can’t find that one.'); return; }
+      try { await post({ action: 'revoke', label: hit[0].key }); slateMorph('The ' + hit[0].key + ' ' + hm[2] + ' is switched off.', [], 8000, text); say('Switched off.'); load(true); }
+      catch (e) { slateMorph('That didn’t switch off: ' + String(e.message).replace(/^refused: /, ''), [], 8000, text); }
+      return;
+    }
     if (/^(follow me|stop following me|don'?t follow me)\b/i.test(text) && can.includes('here')) {
       const on = /^follow/i.test(text); await post({ action: 'here', follow: on }).catch(() => {});
       const sent = on ? 'I’ll follow you to whatever screen is in the room you’re in.' : 'I’ll stay on your phone.'; slateMorph(sent, [], 8000, text); say(sent); return; }
-    hm = /^(?:add|set up|make|pair|connect)\s+(?:a\s+|this\s+|the\s+)?(screen|tv|display|tablet|monitor|microphone|mic|speaker)\s+(?:in|for|at)\s+(?:the\s+|my\s+)?(.+?)[.!]?$/i.exec(text);
+    hm = /^(?:add|set up|make|pair|connect)\s+(?:a\s+|an\s+|this\s+|the\s+)?(screen|tv|display|tablet|monitor|microphone|mic|speaker|tag|nfc tag|sensor|button|shortcut|arrival)\s+(?:in|for|at)\s+(?:the\s+|my\s+)?(.+?)[.!]?$/i.exec(text);
     if (hm && can.includes('device')) {
-      const kind = /mic|speaker/i.test(hm[1]) ? 'tell' : 'show', place = hm[2].replace(/\b\w/g, (c) => c.toUpperCase());
+      const kind = /screen|tv|display|tablet|monitor/i.test(hm[1]) ? 'show' : 'tell', place = hm[2].replace(/\b\w/g, (c) => c.toUpperCase());
       try {
         const [, key, eng] = String(await post({ action: 'device', kind, place })).split(' ');
-        const link = kind === 'show' ? location.origin + location.pathname + '#surface&su=' + encodeURIComponent(eng || conn().url) + '&sk=' + key : key;
-        const share = () => { if (navigator.share) navigator.share({ title: 'tomten · ' + place, url: kind === 'show' ? link : undefined, text: kind === 'show' ? undefined : key }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {}); };
-        slateMorph(kind === 'show' ? 'Open this on the ' + place + ' screen.' : 'Here’s the ' + place + ' microphone’s key.', [drawView({ kind: 'text', title: kind === 'show' ? 'Tap to send it (AirDrop, Messages) · shown once' : 'Tap to copy · shown once', text: link }, share)], 120000, text);
+        const tellUrl = (eng || conn().url) + '?api=tell&k=' + key;
+        const link = kind === 'show' ? location.origin + location.pathname + '#surface&su=' + encodeURIComponent(eng || conn().url) + '&sk=' + key : tellUrl;
+        const share = () => { if (navigator.share) navigator.share({ title: 'tomten · ' + place, url: link }).catch(() => {}); else if (navigator.clipboard) navigator.clipboard.writeText(link).catch(() => {}); };
+        const steps = kind === 'show' ? [] : [drawView({ kind: 'list', title: 'In the Shortcuts app (2 minutes)', items: [
+          { text: 'Automation › New › Arrive (' + place + ') or NFC (tap the tag)', sub: 'or Leave, with false below' },
+          { text: 'Add “Get Contents of URL”, paste the link', sub: 'Method POST, Request Body JSON' },
+          { text: 'Add the field here = true', sub: 'it says only that you’re in ' + place },
+          { text: 'Run Immediately, then Done', sub: 'no to-do is made; words go in a text field instead' }] })];
+        slateMorph(kind === 'show' ? 'Open this on the ' + place + ' screen.' : 'Tap to copy the ' + place + ' link, then make the Shortcut.', [drawView({ kind: 'text', title: kind === 'show' ? 'Tap to send it (AirDrop, Messages) · shown once' : 'Tap to copy · shown once', text: link }, share), ...steps], 300000, text);
         load(true);
       } catch (e) { slateMorph('That didn’t work: ' + String(e.message).replace(/^refused: /, ''), [], 8000, text); }
       return;
