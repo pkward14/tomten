@@ -39,6 +39,13 @@ const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURICom
       return !vis('#tabs') && !vis('#sys-btn') && btns.length === 1 && /needs you|shrinking|growing|under its target|on track/.test(document.getElementById('slate-say').textContent) && /Save the cards · 45 seconds/.test(document.getElementById('slate-next').textContent) ? true : 'tabs or header showing, or sentence wrong: ' + document.getElementById('slate-say').textContent + ' | ' + document.getElementById('slate-next').textContent; });
   await run('slate: Everything else brings the tabs back', Object.assign({}, base, { screens: [slateHome] }), '', 'slate',
     async () => true);
-  console.log(fails ? 'CANARY FAIL: home view ' + fails + ' failed' : 'CANARY OK: home view 7 passed');
+  // step 2: the long-term memory's habits reorder what shows (efficiency tapped a lot around this hour outranks pace)
+  const hr = new Date().getHours(), arr = (n) => { const a = new Array(24).fill(0); a[hr] = n; return a; };
+  const bl = []; for (let i = 0; i < 20; i++) bl.push({ 'Backlog ID': 'K-' + (200 + i), Idea: 'x', Status: i < 12 ? 'Done' : 'To build', 'Added on': today, 'Done on': i < 12 ? today : '' });
+  const habData = Object.assign({}, base, { backlog: bl, health: [{ Date: today, Indicator: 'I20 Token efficiency', Value: '85' }], lists: base.lists.concat([{ List: 'Indicator', Value: 'I20 Token efficiency', Target: '80' }]), screens: [slateHome] });
+  await run('slate: with no habits, pace comes before efficiency', habData, '', 'slate', () => { const t = [...document.querySelectorAll('#slate-lines .slate-line')].map((x) => x.textContent); return /^Pace/.test(t[0] || '') && /^Efficiency/.test(t[1] || '') ? true : t.join(' / '); });
+  await run('slate: efficiency tapped often around this hour (memory) comes first', Object.assign({}, habData, { slateHabits: { taps: { efficiency: arr(5), pace: arr(0) }, asks: [{ text: 'the gift list', hours: arr(3), n: 3 }] } }), '', 'slate',
+    () => { const t = [...document.querySelectorAll('#slate-lines .slate-line')].map((x) => x.textContent); return /^Efficiency/.test(t[0] || '') && t.some((x) => /often ask for the gift list/.test(x)) ? true : t.join(' / '); });
+  console.log(fails ? 'CANARY FAIL: home view ' + fails + ' failed' : 'CANARY OK: home view 9 passed');
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

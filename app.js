@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '91'; // bump with version.txt on every release
+  const BUILD = '92'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -814,25 +814,50 @@
   // efficiency below its target, the one thing only PK can do (the PK queue's first line), else that all is on track.
   // Under it, pace and efficiency as two quiet lines (the one off target tinted), each opening the dev board. Talk
   // listens; what it heard shows under the lines and goes on the private list as a capture when Talk is tapped again.
+  // Step 2 (B-096): what shows is scored, not fixed. Each card gets a 'now' score from rules (off target, waiting on PK)
+  // plus a habit score from the long-term memory: how often PK tapped that card around this hour in the last 28 days
+  // (data.slateHabits, written by the engine from Memory). The top three show; what showed and every tap, with how
+  // soon, go back to Memory (step 1), so the next open knows more. A card never tapped in 28 days loses its small base.
+  let slateShownAt = 0, slateTold = '';
+  const SLATE_GO = [[/gift/i, 'pscreen'], [/money|spend|budget|balance/i, 'money'], [/meal|dinner|pantry|food|weight|workout|body/i, 'body'], [/today|plan|schedule|to-?do/i, 'today'], [/pace|efficien|launch|dev|backlog/i, 'dev'], [/home|house/i, 'home']];
+  function slateTap(key, to) {
+    const ms = slateShownAt ? Math.round(performance.now() - slateShownAt) : null;
+    if ((data.can || []).includes('view')) post({ action: 'view', view: 'slate', tapped: key, ms, shown: slateTold.split(' | ').filter(Boolean) }).catch(() => {});
+    if (to) go(has(to) ? to : 'today', true);
+  }
   function renderSlate() {
     const G = window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null;
     const r1 = (x) => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
     const q0 = (data.pkQueue || [])[0], q0t = q0 && String(q0.line || '').replace(/^[A-Za-z]+-[\w-]+:\s*/, '').replace(/\s*\(time not given[^)]*\)/, '').trim();
     const growing = G && G.net <= 0 && G.inflow > 0, effLow = G && G.eff != null && G.eff < G.effT;
-    // short on purpose: the sentence names the one thing that matters; the quiet lines under it carry the numbers
     const tidy = (x) => String(x || '').replace(/\s*\(([^)]*)\)\s*/g, ' · $1 ').replace(/\s+/g, ' ').replace(/[ ·.]+$/, '').trim();
-    let say = q0t ? 'One thing needs you.' : 'All on track. Nothing needs you.';
-    if (growing) say = G.net < 0 ? 'The list is growing faster than it closes.' : 'The list isn’t shrinking yet.';
-    else if (effLow) say = 'Efficiency is under its target.';
-    $('slate-next').hidden = !q0t; if (q0t) $('slate-next').replaceChildren('Yours next: ', el('b', { text: tidy(q0t) }), q0.frees ? ' · ' + tidy(q0.frees) : '');
+    let say = q0t ? 'One thing needs you.' : 'All on track. Nothing needs you.', sayKey = q0t ? 'sentence: needs you' : 'sentence: on track';
+    if (growing) { say = G.net < 0 ? 'The list is growing faster than it closes.' : 'The list isn’t shrinking yet.'; sayKey = 'sentence: list growing'; }
+    else if (effLow) { say = 'Efficiency is under its target.'; sayKey = 'sentence: efficiency low'; }
     $('slate-say').textContent = say;
-    const line = (id, off, ...kids) => { const b = $(id); b.hidden = false; b.classList.toggle('off', !!off); b.replaceChildren(...kids); };
+    const H = data.slateHabits && !data.slateHabits.error ? data.slateHabits : { taps: {}, asks: [] }, hr = new Date().getHours();
+    const near = (arr) => !arr ? 0 : (arr[hr] || 0) + 0.5 * ((arr[(hr + 23) % 24] || 0) + (arr[(hr + 1) % 24] || 0));
+    const habit = (key) => Math.min(3, 0.6 * near((H.taps || {})[key]));
+    const ever = (key) => (H.taps || {})[key] ? H.taps[key].reduce((a, b) => a + b, 0) : 0;
+    const base = (key) => (Object.keys(H.taps || {}).length && !ever(key) ? 0.5 : 1);
+    const cards = [];
+    if (q0t) cards.push({ key: 'next', score: 2.5 + habit('next'), draw: () => ['Yours next: ', el('b', { text: tidy(q0t) }), q0.frees ? ' · ' + tidy(q0.frees) : ''] });
     if (G) {
-      line('slate-pace', growing, 'Pace ', el('b', { text: r1(G.rate) + ' closed' }), ' · ' + r1(G.inflow) + ' added a day · ' + G.pct + '% of launch done');
-      if (G.eff != null) line('slate-eff', effLow, 'Efficiency ', el('b', { text: String(G.eff) }), ' · target ' + G.effT); else $('slate-eff').hidden = true;
-    } else { $('slate-pace').hidden = true; $('slate-eff').hidden = true; }
+      cards.push({ key: 'pace', to: 'dev', off: growing, score: base('pace') + (growing ? 3 : 0) + habit('pace'), draw: () => ['Pace ', el('b', { text: r1(G.rate) + ' closed' }), ' · ' + r1(G.inflow) + ' added a day · ' + G.pct + '% of launch done'] });
+      if (G.eff != null) cards.push({ key: 'efficiency', to: 'dev', off: effLow, score: base('efficiency') + (effLow ? 3 : 0) + habit('efficiency'), draw: () => ['Efficiency ', el('b', { text: String(G.eff) }), ' · target ' + G.effT] });
+    }
+    (H.asks || []).forEach((a) => { const sc = 0.8 * near(a.hours); if (sc >= 0.8) { const m = SLATE_GO.find((x) => x[0].test(a.text)); cards.push({ key: 'ask: ' + a.text.slice(0, 40), to: m ? m[1] : '', score: sc, draw: () => ['Around now you often ask for ', el('b', { text: a.text })] }); } });
+    const top = cards.sort((a, b) => b.score - a.score).slice(0, 3);
+    put('slate-lines', ...top.map((c) => {
+      if (c.key === 'next') return el('p', { class: 'slate-line slate-next', id: 'slate-next' }, ...c.draw());
+      const b = el('button', { type: 'button', class: 'slate-line' + (c.off ? ' off' : '') }, ...c.draw());
+      b.addEventListener('click', () => slateTap(c.key, c.to)); return b; }));
+    const told = [sayKey].concat(top.map((c) => c.key)).join(' | ');
+    if (shown === 'slate' && told !== slateTold) {
+      slateShownAt = performance.now(); slateTold = told;
+      if ((data.can || []).includes('view')) post({ action: 'view', view: 'slate', shown: told.split(' | ') }).catch(() => {});
+    }
   }
-  ['slate-pace', 'slate-eff'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => go(has('dev') ? 'dev' : 'today', true)); });
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
   (() => { // Talk on the slate: tap to listen, tap to stop (reset at once, B-095 fix), tap again to send what was heard
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-heard'); if (!b) return;
