@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '99'; // bump with version.txt on every release
+  const BUILD = '100'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1637,7 +1637,10 @@
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
     setTimeout(() => { const mic = $('add-mic'), box = $('add-text'); if (doWhat === 'talk' && mic && !mic.hidden) mic.click(); else if (box) box.focus(); }, 250);
   }
-  setInterval(() => { if (document.visibilityState === 'visible' && conn().url) load(false, true); }, POLL_MS);
+  // B-091 1d (Dec 6 19:3x): the next quiet read starts POLL_MS after the last one ended, not on a fixed 15 s beat, so a slow
+  // device (PK's Mac read took about 25 s on Speed) rests between reads instead of reading the engine non-stop
+  const quietRead = async () => { try { if (document.visibilityState === 'visible' && conn().url) await load(false, true); } catch (_) {} setTimeout(quietRead, POLL_MS); };
+  setTimeout(quietRead, POLL_MS);
   setInterval(freshLine, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conn().url && Date.now() - last > 20000) load(); });
   if (HOSTED) { const c = $('coach-link'); if (c) c.hidden = true; const f = $('forget'); if (f) f.hidden = true; }
