@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '93'; // bump with version.txt on every release
+  const BUILD = '94'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -912,31 +912,51 @@
     if (mems.length === 1) return { kind: 'text', title: 'From memory · ' + String(mems[0].when || '').slice(0, 10), text: clipT(mems[0].text, 300) };
     return { kind: 'list', title: 'From memory', items: mems.slice(0, 3).map((x) => ({ text: clipT(x.text, 140), sub: String(x.when || '').slice(0, 10) })) };
   }
-  let slateAnswerKey = '';
+  // Morph (PK Dec 6 17:52: 'Talk the only button, the display morphing'): an answer takes over the whole slate: the
+  // sentence becomes the answer's one sentence and the lines become its cards. It holds 90 s (refreshes don't wipe
+  // it), then the slate goes back to home by itself; saying 'home' or 'never mind' goes back at once.
+  let slateAnswerKey = '', slateAnswerUntil = 0, slateHomeTimer = null;
+  const SLATE_HOLD_MS = 90000;
+  function slateMorph(say, nodes, hold) {
+    slateAnswerUntil = Date.now() + (hold || SLATE_HOLD_MS); document.body.classList.add('answering');
+    $('slate-say').textContent = say; put('slate-show'); put('slate-lines', ...nodes.filter(Boolean));
+    clearTimeout(slateHomeTimer); slateHomeTimer = setTimeout(slateHome, hold || SLATE_HOLD_MS);
+  }
+  function slateHome() {
+    slateAnswerUntil = 0; slateAnswerKey = ''; clearTimeout(slateHomeTimer); document.body.classList.remove('answering');
+    const h = $('slate-heard'); if (h) { h.hidden = true; h.textContent = ''; } if (data) renderSlate();
+  }
+  const SLATE_NAV = /^(?:open|go to|take me to|switch to)\s+(?:the\s+|my\s+)?(.+?)[.!]?$/i;
   async function slateInput(raw, spoken) {
     const text = String(raw || '').replace(/\s+/g, ' ').trim(); if (!text) return;
-    const can = data.can || [];
+    const can = data.can || [], say = (s) => { if (spoken) speak(s); };
+    if (/^(home|back|never ?mind|cancel|clear|go home)[.!]?$/i.test(text)) { slateHome(); return; }
+    const nav = SLATE_NAV.exec(text);
+    if (nav || /^(everything( else)?|all (the )?tabs|show (me )?everything)[.!]?$/i.test(text)) {
+      if (!nav || /everything|tabs/i.test(nav[1])) { slateHome(); go('today', true); return; }
+      const m = SLATE_GO.find((x) => x[0].test(nav[1])); if (m && has(m[1])) { slateHome(); go(m[1], true); return; }
+    }
     if (!ASKY.test(text)) { // a capture: the private list, through the same recognizer as before (B-095 3b)
-      put('slate-answer', drawView({ kind: 'text', title: 'Sending…', text }));
+      slateMorph('Got it…', [drawView({ kind: 'text', title: 'You said', text })]);
       try {
-        const t = String(await post({ action: 'todo', text, private: true })), m = /^ok said: (.+)$/.exec(t), said = m ? m[1] : 'Got it. On your private list for Claude to file.';
-        put('slate-answer', drawView({ kind: 'text', title: 'Got it', text: said, note: m ? '' : text })); if (spoken) speak(said); load(true);
-      } catch (e) { put('slate-answer', drawView({ kind: 'text', title: 'That didn’t send', text: String(e.message).replace(/^refused: /, ''), note: text })); throw e; }
+        const t = String(await post({ action: 'todo', text, private: true })), m = /^ok said: (.+)$/.exec(t), said = m ? m[1] : 'Got it. It’s on your list.';
+        slateMorph(said, [drawView({ kind: 'text', title: 'You said', text })], 15000); say(said); load(true);
+      } catch (e) { const why = 'That didn’t send.'; slateMorph(why, [drawView({ kind: 'text', title: String(e.message).replace(/^refused: /, ''), text })]); say(why); throw e; }
       return;
     }
     const local = askLocal(text), key = 'ask: ' + text.slice(0, 40); slateAnswerKey = key;
     const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local ? [drawView(local, tapLocal)] : []);
-    put('slate-answer', ...cards(), can.includes('ask') ? el('p', { class: 'muted small', text: 'Looking in memory…' }) : null);
+    slateMorph(local ? local.say : 'Looking…', cards());
     let mems = [];
     if (can.includes('ask')) {
       try { const t = String(await post({ action: 'ask', q: text, shown: local ? local.kind + ': ' + local.title : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; } catch (_) { mems = []; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: text }).catch(() => {});
-    if (slateAnswerKey !== key) return; // a newer ask took the space
-    const mv = memView(mems);
-    put('slate-answer', ...cards(), mv ? drawView(mv) : null, !local && !mv ? drawView({ kind: 'text', title: 'Nothing on that yet', text: 'Nothing in your sheets or memory answers that. Ask Claude in chat, or say it again another way.' }) : null);
-    if (spoken) speak(local ? local.say : mv ? clipT(mems[0].text, 160) : 'I have nothing on that yet.');
-    if (!local) { const m = SLATE_GO.find((x) => x[0].test(text)); if (m && !mv && has(m[1])) put('slate-answer', drawView({ kind: 'text', title: 'Nothing on that yet', text: 'Tap to open ' + m[1] + '.' }, () => go(m[1], true))); }
+    if (slateAnswerKey !== key) return; // a newer ask took the screen
+    const mv = memView(mems), sentence = local ? local.say : mv ? (mems.length > 1 ? 'Here’s what I remember.' : clipT(mems[0].text, 160)) : 'I have nothing on that yet.';
+    slateMorph(sentence, [...cards(), mv ? drawView(mv) : null]);
+    say(local ? local.say : mv ? clipT(mems[0].text, 160) : sentence);
   }
+  window.TomtenSlate = { input: (t) => slateInput(t, false), home: () => slateHome() }; // canary hook (slate-test)
 
   let slateShownAt = 0, slateTold = '';
   const SLATE_GO = [[/gift/i, 'pscreen'], [/money|spend|budget|balance/i, 'money'], [/meal|dinner|pantry|food|weight|workout|body/i, 'body'], [/today|plan|schedule|to-?do/i, 'today'], [/pace|efficien|launch|dev|backlog/i, 'dev'], [/home|house/i, 'home']];
@@ -946,6 +966,7 @@
     if (to) go(has(to) ? to : 'today', true);
   }
   function renderSlate() {
+    if (slateAnswerUntil > Date.now()) return; // an answer holds the screen (morph)
     const G = slateGlance();
     const r1 = (x) => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
     const q0 = (data.pkQueue || [])[0], q0t = q0 && String(q0.line || '').replace(/^[A-Za-z]+-[\w-]+:\s*/, '').replace(/\s*\(time not given[^)]*\)/, '').trim();
@@ -990,24 +1011,24 @@
     }
   }
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
-  if ($('slate-ask')) $('slate-ask').addEventListener('submit', (e) => { e.preventDefault(); const q = $('slate-q'), t = q.value; q.value = ''; slateInput(t, false).catch(() => { q.value = t; }); });
-  (() => { // Talk on the slate: tap to listen, tap to stop (reset at once, B-095 fix), tap again to send what was heard;
-    // what was heard is answered with a card and one spoken sentence (step 5), or kept as a capture
+  (() => { // Talk, the slate's one button: tap to listen; it sends by itself when you stop talking (or tap again to
+    // stop and send). The answer takes over the screen and its sentence is spoken (step 5). No speech in this
+    // browser: Talk asks in a text prompt instead, and 'Everything else' shows so the tabs are still reachable.
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-heard'); if (!b) return;
+    if (!SR && $('slate-more')) $('slate-more').hidden = false;
     let rec = null, heard = '', ceiling = null;
-    const idle = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = heard ? 'Send' : 'Talk'; };
-    const end = (r) => { if (rec === r) idle(); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
-    const send = async () => { const text = heard; heard = ''; b.textContent = 'Talk'; out.hidden = false; out.textContent = '“' + text + '”';
-      try { await slateInput(text, true); } catch (e) { heard = text; b.textContent = 'Send'; } };
+    const idle = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = 'Talk'; };
+    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; if (text) { out.hidden = false; out.textContent = '“' + text + '”'; slateInput(text, true).catch(() => {}); } else out.hidden = true; };
+    const end = (r) => { try { r.stop(); } catch (_) {} finish(r); setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
     b.addEventListener('click', () => {
       if (rec) { end(rec); return; }
-      if (heard) { send(); return; }
-      if (!SR) { const q = $('slate-q'); if (q) { q.focus(); return; } go('today', true); const t = $('add-text'); if (t) t.focus(); return; } // no speech here: the typed box
-      const r = new SR(); rec = r; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
+      if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
+      try { speechSynthesis.cancel(); } catch (_) {}
+      const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim(); out.hidden = !heard; out.textContent = heard; };
-      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); idle(); };
-      r.onend = () => { if (rec === r) idle(); };
-      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
+      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); heard = ''; idle(); };
+      r.onend = () => finish(r);
+      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening…'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
     });
   })();
 

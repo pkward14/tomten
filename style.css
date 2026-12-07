@@ -285,9 +285,10 @@ details.rules .list { margin-top: 6px; }
 .slate-more { all: unset; color: var(--muted); font-size: 14px; cursor: pointer; padding: 4px 8px; }
 body.blank #tabs, body.blank .top-btns { display: none !important; }
 /* B-096 step 3: shared renderers (big number, sparkline, ring, short list, photo, text), used by the slate, ask answers and show */
-.slate-lines, .slate-show, .slate-answer { display: grid; gap: 10px; }
-.slate-show:empty, .slate-answer:empty { display: none; }
-.slate-answer { margin-top: 8px; }
+.slate-lines, .slate-show { display: grid; gap: 10px; }
+.slate-show:empty { display: none; }
+.slate-lines { padding-bottom: 150px; }
+body.answering .slate-say { transition: opacity .2s; }
 .v-card { all: unset; box-sizing: border-box; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; color: var(--fg); }
 .v-card.tap { cursor: pointer; }
 .v-card.tap:focus-visible, .v-photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -304,7 +305,4 @@ body.blank #tabs, body.blank .top-btns { display: none !important; }
 .v-photo img { display: block; width: 100%; max-height: 320px; object-fit: cover; border-radius: 10px; background: var(--tint); }
 .v-text { margin: 0; font-size: 16px; line-height: 1.45; }
 .v-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-.slate-ask { margin: 6px 0 0; padding-bottom: 150px; }
-.slate-ask input { width: 100%; font: inherit; font-size: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); }
-.slate-ask input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 

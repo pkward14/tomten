@@ -1,5 +1,5 @@
 // Usage: node slate-test.js [repo root]. Needs Playwright with Chromium. Last line CANARY OK or CANARY FAIL.
-// B-096 steps 2b-5 (Dec 6): the blank slate draws NeoHippo's cards and an assistant's 'show' with the shared renderers,
+// B-096 steps 2b-5 (Dec 6; build 94: Talk the only control, the answer morphs the whole slate): the blank slate draws NeoHippo's cards and an assistant's 'show' with the shared renderers,
 // drops a card shown 10+ times and never tapped, answers an ask with a card from the app's own data plus what the
 // engine's 'ask' recalls, keeps anything else as a capture, and every renderer draws in light and dark with no errors.
 const { chromium } = require('playwright'); const path = require('path'), fs = require('fs'), http = require('http');
@@ -54,32 +54,36 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('show: an expired view is not drawn', await p2.locator('#slate-show .v-card').count() === 0); await c2.close();
     ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
-  { // ask and tell
+  { // ask and tell: Talk is the only control; an answer takes over the whole slate (PK Dec 6 17:52)
     const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
-    await p.fill('#slate-q', 'what are we low on?'); await p.press('#slate-q', 'Enter'); await p.waitForTimeout(800);
-    let a = await p.evaluate(() => document.getElementById('slate-answer').textContent);
-    const ask = posts.find((x) => x.action === 'ask');
-    ok('3/5: a question about the pantry draws the low-or-out list from the app\'s own data', /Low or out/.test(a) && /Oat milk/.test(a) && /Eggs/.test(a) && !/Rice/.test(a), a);
-    ok('2b: the ask goes to the engine (recall first, remembered there) naming what the app drew', ask && ask.q === 'what are we low on?' && ask.shown === 'list: Low or out', JSON.stringify(ask));
-    await p.fill('#slate-q', 'what do we know about daycare?'); await p.press('#slate-q', 'Enter'); await p.waitForTimeout(800);
-    a = await p.evaluate(() => document.getElementById('slate-answer').textContent);
-    ok('2b: a question the app has no data for is answered from NeoHippo', /From memory/.test(a) && /Orinda Montessori/.test(a), a);
-    await p.fill('#slate-q', 'how is efficiency?'); await p.press('#slate-q', 'Enter'); await p.waitForTimeout(800);
-    ok('3: efficiency answers with the ring renderer', await p.locator('#slate-answer svg.v-ring').count() === 1);
-    await p.fill('#slate-q', 'is the moon made of cheese?'); await p.press('#slate-q', 'Enter'); await p.waitForTimeout(800);
-    a = await p.evaluate(() => document.getElementById('slate-answer').textContent);
-    ok('an ask nothing answers says so plainly', /Nothing on that yet/.test(a), a);
-    await p.fill('#slate-q', 'we are out of oat milk'); await p.press('#slate-q', 'Enter'); await p.waitForTimeout(800);
-    a = await p.evaluate(() => document.getElementById('slate-answer').textContent);
+    const say = () => p.evaluate(() => document.getElementById('slate-say').textContent), body = () => p.evaluate(() => document.getElementById('slate-lines').textContent);
+    const ask = async (t) => { await p.evaluate((x) => window.TomtenSlate.input(x), t); await p.waitForTimeout(500); };
+    ok('Talk is the only control: no text box, no Everything else while speech works', await p.evaluate(() => !document.querySelector('#slate input, #slate form') && [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent).map((x) => x.className).join(',') === (window.webkitSpeechRecognition || window.SpeechRecognition ? 'slate-talk' : 'slate-talk,slate-more')));
+    await ask('what are we low on?');
+    let a = await body(); const q = posts.find((x) => x.action === 'ask');
+    ok('morph: a pantry question turns the slate into the low-or-out list, its sentence on top', /low or out: Oat milk, Eggs/.test(await say()) && /Low or out/.test(a) && /Oat milk/.test(a) && !/Rice/.test(a) && !/Pace/.test(a), (await say()) + ' | ' + a);
+    ok('2b: the ask goes to the engine (recall first, remembered there) naming what the app drew', q && q.q === 'what are we low on?' && q.shown === 'list: Low or out', JSON.stringify(q));
+    await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await p.waitForTimeout(300);
+    ok('morph: the answer holds the screen (a re-render does not wipe it)', /Low or out/.test(await body()));
+    await ask('what do we know about daycare?');
+    ok('2b: a question only memory answers: the slate becomes the memory card', /From memory/.test(await body()) && /Orinda Montessori/.test((await say()) + (await body())), (await say()) + ' | ' + (await body()));
+    await ask('how is efficiency?');
+    ok('3: efficiency answers with the ring renderer', await p.locator('#slate-lines svg.v-ring').count() === 1);
+    await ask('is the moon made of cheese?');
+    ok('an ask nothing answers says so plainly', /nothing on that yet/i.test(await say()), await say());
+    await ask('we are out of oat milk');
     const td = posts.filter((x) => x.action === 'todo').pop();
-    ok('a statement is a capture: private, through the recognizer, its sentence shown', td && td.private === true && td.text === 'we are out of oat milk' && /Oat milk is marked out/.test(a), JSON.stringify(td) + ' ' + a);
-    ok('the slate still has one button besides its cards and lines: Talk', await p.evaluate(() => [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent && x.className === 'slate-talk').length === 1));
+    ok('a statement is a capture: private, through the recognizer, its sentence becomes the slate', td && td.private === true && td.text === 'we are out of oat milk' && /Oat milk is marked out/.test(await say()), JSON.stringify(td) + ' ' + (await say()));
+    await ask('never mind');
+    ok('saying "never mind" puts the home back', /^Pace/.test((await p.evaluate(() => [...document.querySelectorAll('#slate-lines > *')].map((x) => x.textContent))).join('\n').split('\n')[0] || '') || /Pace/.test(await body()), await body());
+    await ask('open money');
+    ok('"open <screen>" goes there by voice (money has no data here, so Today)', await p.evaluate(() => !document.getElementById('slate').offsetParent || document.getElementById('slate').hidden));
     ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
   // every renderer, light and dark, a phone width with no sideways scroll
   for (const scheme of ['light', 'dark']) {
     const { p, ctx, errs } = await open(Object.assign({}, base), scheme);
-    const r = await p.evaluate(() => { const box = document.getElementById('slate-answer'); const V = window.TomtenViews;
+    const r = await p.evaluate(() => { const box = document.getElementById('slate-lines'); window.TomtenSlate.input('how is efficiency?'); const V = window.TomtenViews;
       const vs = [{ kind: 'big', title: 'Big', value: 12345, unit: 'USD' }, { kind: 'spark', title: 'Spark', series: [1, 3, 2, 5] }, { kind: 'ring', title: 'Ring', value: 72, target: 80 }, { kind: 'list', title: 'List', items: ['a', { text: 'b', sub: 'c' }] }, { kind: 'photo', title: 'Photo', link: 'https://drive.google.com/file/d/abcdefghijkl/view' }, { kind: 'text', title: 'Text', text: 'Hello' }, { kind: 'html', title: 'No' }];
       const got = vs.map((v) => V.draw(v)); got.filter(Boolean).forEach((n) => box.append(n));
       return { kinds: V.kinds.join(','), drawn: got.map((g) => !!g).join(','), wide: document.documentElement.scrollWidth > window.innerWidth }; });
