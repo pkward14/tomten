@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '92'; // bump with version.txt on every release
+  const BUILD = '93'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -812,12 +812,132 @@
   // ---------- The blank slate (B-096, D-072; PK Dec 6: 'blank slate', Talk the one button) ----------
   // One sentence that changes with what matters most now, in this order: the list growing faster than it closes, token
   // efficiency below its target, the one thing only PK can do (the PK queue's first line), else that all is on track.
-  // Under it, pace and efficiency as two quiet lines (the one off target tinted), each opening the dev board. Talk
-  // listens; what it heard shows under the lines and goes on the private list as a capture when Talk is tapped again.
-  // Step 2 (B-096): what shows is scored, not fixed. Each card gets a 'now' score from rules (off target, waiting on PK)
-  // plus a habit score from the long-term memory: how often PK tapped that card around this hour in the last 28 days
-  // (data.slateHabits, written by the engine from Memory). The top three show; what showed and every tap, with how
-  // soon, go back to Memory (step 1), so the next open knows more. A card never tapped in 28 days loses its small base.
+  // Under it, a few quiet lines and cards, scored, not fixed: each gets a 'now' score from rules (off target, waiting
+  // on PK) plus a habit score from the long-term memory (data.slateHabits, written by the engine from NeoHippo: taps
+  // and asks around this hour in the last 28 days, each counted by its NeoHippo weight and retention, step 2b). The
+  // engine's NeoHippo cards (on this day, a fact about today's plan, a recent episode) join the same pool. A card
+  // shown 10+ times in 28 days and never tapped drops to a small base (step 4). What showed and every tap, with how
+  // soon, go back to Memory (step 1), so the next open knows more. An assistant can put one view on top (show).
+  // The ask box and Talk take anything: a question is answered with a card drawn from data the app already has plus
+  // what NeoHippo recalls (the engine's 'ask' recalls first and remembers the ask and the answer); anything else is a
+  // capture, as before. After Talk, the answer's one sentence is spoken (step 5).
+
+  // Renderers (B-096 step 3): one drawing per kind, from a plain view description; no library. Shared by the slate,
+  // the ask answers and assistant 'show'. A view is data, never code: { kind, title, note?, ...what its kind uses }.
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag, attrs) => { const n = document.createElementNS(SVGNS, tag); Object.entries(attrs || {}).forEach(([k, v]) => { if (v != null) n.setAttribute(k, String(v)); }); return n; };
+  const fmtN = (x) => { const n = Number(x); if (!Number.isFinite(n)) return String(x == null ? '' : x); return Math.abs(n) >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 0 }) : String(Math.round(n * 10) / 10); };
+  const driveId = (u) => { const m = /\/d\/([\w-]{10,})|[?&]id=([\w-]{10,})/.exec(String(u || '')); return m ? m[1] || m[2] : ''; };
+  const bigLine = (value, unit) => el('p', { class: 'v-big' }, el('b', { text: fmtN(value) }), unit ? el('span', { class: 'v-unit', text: ' ' + unit }) : null);
+  const VIEWS = {
+    big: (v) => [bigLine(v.value, v.unit)],
+    spark: (v) => {
+      const a = (v.series || []).map(Number).filter(Number.isFinite); if (a.length < 2) return [bigLine(a[0], v.unit)];
+      const w = 240, h = 48, p = 4, lo = Math.min(...a), hi = Math.max(...a), sx = (i) => p + i * (w - 2 * p) / (a.length - 1), sy = (y) => (hi === lo ? h / 2 : h - p - (y - lo) * (h - 2 * p) / (hi - lo));
+      const s = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, class: 'v-spark', role: 'img', 'aria-label': v.title + ': from ' + fmtN(a[0]) + ' to ' + fmtN(a[a.length - 1]) + (v.unit ? ' ' + v.unit : '') });
+      s.append(svgEl('polyline', { points: a.map((y, i) => sx(i).toFixed(1) + ',' + sy(y).toFixed(1)).join(' '), fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }),
+        svgEl('circle', { cx: sx(a.length - 1).toFixed(1), cy: sy(a[a.length - 1]).toFixed(1), r: 3.5, fill: 'currentColor' }));
+      return [bigLine(a[a.length - 1], v.unit), s];
+    },
+    ring: (v) => {
+      const max = Number(v.max) || 100, val = Number(v.value), f = Math.max(0, Math.min(1, val / max)), r = 26, C = 2 * Math.PI * r, low = v.target != null && val < Number(v.target);
+      const s = svgEl('svg', { viewBox: '0 0 64 64', class: 'v-ring', role: 'img', 'aria-label': v.title + ': ' + fmtN(val) + ' of ' + fmtN(max) + (v.target != null ? ', target ' + fmtN(v.target) : '') });
+      s.append(svgEl('circle', { cx: 32, cy: 32, r, fill: 'none', class: 'v-ring-track', 'stroke-width': 6 }),
+        svgEl('circle', { cx: 32, cy: 32, r, fill: 'none', class: low ? 'v-ring-low' : 'v-ring-ok', 'stroke-width': 6, 'stroke-linecap': 'round', 'stroke-dasharray': (f * C).toFixed(1) + ' ' + C.toFixed(1), transform: 'rotate(-90 32 32)' }));
+      if (v.target != null) { const t = 2 * Math.PI * Math.min(1, Number(v.target) / max) - Math.PI / 2; s.append(svgEl('line', { x1: (32 + 21 * Math.cos(t)).toFixed(1), y1: (32 + 21 * Math.sin(t)).toFixed(1), x2: (32 + 31 * Math.cos(t)).toFixed(1), y2: (32 + 31 * Math.sin(t)).toFixed(1), class: 'v-ring-mark', 'stroke-width': 2 })); }
+      return [el('div', { class: 'v-ringrow' }, s, el('p', { class: 'v-big' }, el('b', { text: fmtN(val) }), el('span', { class: 'v-unit', text: (v.unit ? ' ' + v.unit : '') + (v.target != null ? ' · target ' + fmtN(v.target) : '') })))];
+    },
+    list: (v) => [el('ul', { class: 'v-list' }, ...(v.items || []).slice(0, 8).map((i) => (typeof i === 'string' ? el('li', { text: i }) : el('li', null, i.text, i.sub ? el('span', { class: 'muted', text: ' · ' + i.sub }) : null))))],
+    photo: (v) => {
+      const id = driveId(v.link), a = el('a', { href: v.link, target: '_blank', rel: 'noopener', class: 'v-photo' });
+      if (id) { const img = el('img', { src: 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w800', alt: v.note || v.title, loading: 'lazy' }); img.addEventListener('error', () => { img.remove(); a.textContent = 'Open the photo'; }); a.append(img); }
+      else a.textContent = 'Open the photo';
+      return [a];
+    },
+    text: (v) => [el('p', { class: 'v-text', text: v.text })]
+  };
+  // A card: title, the kind's drawing, an optional note. tap: called on a tap (a photo opens its link as well).
+  function drawView(v, tap) {
+    const f = v && VIEWS[v.kind]; if (!f || !v.title) return null;
+    const body = [el('p', { class: 'v-title', text: v.title }), ...f(v), v.note ? el('p', { class: 'v-note', text: v.note }) : null];
+    if (!tap) return el('div', { class: 'v-card' }, ...body);
+    if (v.kind === 'photo') { const box = el('div', { class: 'v-card' }, ...body); box.querySelector('a').addEventListener('click', () => tap()); return box; }
+    const b = el('button', { type: 'button', class: 'v-card tap' }, ...body); b.addEventListener('click', () => tap()); return b;
+  }
+  window.TomtenViews = { kinds: Object.keys(VIEWS), draw: (v) => drawView(v) };
+
+  // Views the app can draw from what it already holds, for an ask (step 3/5). Each gives a card, where a tap goes, and
+  // one sentence to say after Talk. Nothing here is fetched; NeoHippo answers the rest.
+  const sinceDays = (n) => addDays(todayIso(), -n);
+  const ASK_VIEWS = [
+    [/\b(pace|launch|clos(e|ed|ing)|backlog|shrink)/i, (G) => {
+      if (!G) return null; const days = []; for (let i = 13; i >= 0; i--) days.push(sinceDays(i));
+      const done = (data.backlog || []).concat(data.backlogArchive || []).map((r) => String(r['Done on'] || '').slice(0, 10));
+      const series = days.map((d) => done.filter((x) => x === d).length);
+      return { kind: 'spark', title: 'Rows closed a day, last 14 days', series, note: G.pct + '% of launch done · ' + String(Math.round(G.inflow * 10) / 10) + ' added a day', to: 'dev', say: 'About ' + String(Math.round(G.rate * 10) / 10) + ' closed a day, ' + G.pct + ' percent of launch done.' };
+    }],
+    [/\b(efficien|token|budget for claude)/i, (G) => (G && G.eff != null ? { kind: 'ring', title: 'Token efficiency', value: G.eff, target: G.effT, max: 100, to: 'dev', say: 'Efficiency is ' + G.eff + ', target ' + G.effT + '.' } : null)],
+    [/\b(pantry|out of|low on|grocer|shopping|in stock)/i, () => {
+      const low = (data.pantry || []).filter((r) => /^(low|out)$/i.test(String(r.Status || '').trim()));
+      return low.length ? { kind: 'list', title: 'Low or out', items: low.slice(0, 8).map((r) => ({ text: r.Item, sub: String(r.Status).toLowerCase() })), to: 'today', say: low.length + ' low or out: ' + low.slice(0, 3).map((r) => r.Item).join(', ') + '.' }
+        : { kind: 'text', title: 'Pantry', text: 'Nothing is low or out.', to: 'today', say: 'Nothing is low or out.' };
+    }],
+    [/\b(today|plan|schedule|agenda|calendar)\b/i, () => {
+      const t = todayIso(), b = (data.schedule || []).filter((r) => r.Date === t && r.Block).sort((x, y) => String(x.Start).localeCompare(String(y.Start)));
+      return b.length ? { kind: 'list', title: 'Today', items: b.slice(0, 8).map((r) => ({ text: r.Block, sub: r.Start })), to: 'today', say: b.length + ' blocks today, starting with ' + b[0].Block + '.' } : null;
+    }],
+    [/\b(to-?dos?|tasks?|needs? me|what do i (have|need)|on my list)\b/i, () => {
+      const open = (data.admin || []).filter((r) => r.ID && /^(needs action|to do|in progress)$/i.test(String(r.Status || '').trim()) && !/^claude$/i.test(String(r['Who does it'] || '').trim()));
+      const due = open.sort((x, y) => String(x.Due || '9999').localeCompare(String(y.Due || '9999')));
+      return due.length ? { kind: 'list', title: 'Yours to do', items: due.slice(0, 6).map((r) => ({ text: r.Item, sub: r.Due || r.Status })), to: 'today', say: due.length + ' open. First: ' + due[0].Item + '.' } : null;
+    }],
+    [/\b(money|balance|net worth|accounts?|savings)\b/i, () => {
+      const v = (data.balances || []).map((r) => num(r.Balance)).filter((x) => x != null); if (!v.length) return null;
+      const tot = v.reduce((a, b) => a + b, 0); return { kind: 'big', title: 'Balances, all accounts', value: Math.round(tot), unit: 'USD', to: 'money', say: 'About ' + fmtN(Math.round(tot)) + ' dollars across your accounts.' };
+    }],
+    [/\b(speed|slow|fast|load|open(ing)? time)\b/i, () => {
+      const s = (data.health || []).filter((r) => r.Indicator === 'Speed: open (ms)' && r.Value !== '').sort((x, y) => String(x.Date).localeCompare(String(y.Date))).slice(-14).map((r) => Number(r.Value) / 1000).filter(Number.isFinite);
+      return s.length >= 2 ? { kind: 'spark', title: 'App open time, by day', series: s, unit: 's', to: 'dev', say: 'The app opens in about ' + fmtN(s[s.length - 1]) + ' seconds.' } : null;
+    }]
+  ];
+  const ASKY = /\?\s*$|^(what|what's|whats|when|where|who|how|why|which|show|tell me|did|do|does|is|are|was|were|have|has|can|could|remind me|find|list|any|pull up|bring up)\b/i;
+  const speak = (s) => { if (!s || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(s)); } catch (_) {} };
+  const clipT = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : String(s));
+  function slateGlance() { return window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null; }
+  function askLocal(text) { const G = slateGlance(); for (const [re, f] of ASK_VIEWS) if (re.test(text)) { try { const v = f(G); if (v) return v; } catch (_) {} } return null; }
+  function memView(mems) {
+    if (!mems.length) return null;
+    const pic = mems.find((x) => driveId(x.link));
+    if (pic) return { kind: 'photo', title: 'From memory · ' + String(pic.when || '').slice(0, 10), link: pic.link, note: clipT(pic.text, 200) };
+    if (mems.length === 1) return { kind: 'text', title: 'From memory · ' + String(mems[0].when || '').slice(0, 10), text: clipT(mems[0].text, 300) };
+    return { kind: 'list', title: 'From memory', items: mems.slice(0, 3).map((x) => ({ text: clipT(x.text, 140), sub: String(x.when || '').slice(0, 10) })) };
+  }
+  let slateAnswerKey = '';
+  async function slateInput(raw, spoken) {
+    const text = String(raw || '').replace(/\s+/g, ' ').trim(); if (!text) return;
+    const can = data.can || [];
+    if (!ASKY.test(text)) { // a capture: the private list, through the same recognizer as before (B-095 3b)
+      put('slate-answer', drawView({ kind: 'text', title: 'Sending…', text }));
+      try {
+        const t = String(await post({ action: 'todo', text, private: true })), m = /^ok said: (.+)$/.exec(t), said = m ? m[1] : 'Got it. On your private list for Claude to file.';
+        put('slate-answer', drawView({ kind: 'text', title: 'Got it', text: said, note: m ? '' : text })); if (spoken) speak(said); load(true);
+      } catch (e) { put('slate-answer', drawView({ kind: 'text', title: 'That didn’t send', text: String(e.message).replace(/^refused: /, ''), note: text })); throw e; }
+      return;
+    }
+    const local = askLocal(text), key = 'ask: ' + text.slice(0, 40); slateAnswerKey = key;
+    const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local ? [drawView(local, tapLocal)] : []);
+    put('slate-answer', ...cards(), can.includes('ask') ? el('p', { class: 'muted small', text: 'Looking in memory…' }) : null);
+    let mems = [];
+    if (can.includes('ask')) {
+      try { const t = String(await post({ action: 'ask', q: text, shown: local ? local.kind + ': ' + local.title : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; } catch (_) { mems = []; }
+    } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: text }).catch(() => {});
+    if (slateAnswerKey !== key) return; // a newer ask took the space
+    const mv = memView(mems);
+    put('slate-answer', ...cards(), mv ? drawView(mv) : null, !local && !mv ? drawView({ kind: 'text', title: 'Nothing on that yet', text: 'Nothing in your sheets or memory answers that. Ask Claude in chat, or say it again another way.' }) : null);
+    if (spoken) speak(local ? local.say : mv ? clipT(mems[0].text, 160) : 'I have nothing on that yet.');
+    if (!local) { const m = SLATE_GO.find((x) => x[0].test(text)); if (m && !mv && has(m[1])) put('slate-answer', drawView({ kind: 'text', title: 'Nothing on that yet', text: 'Tap to open ' + m[1] + '.' }, () => go(m[1], true))); }
+  }
+
   let slateShownAt = 0, slateTold = '';
   const SLATE_GO = [[/gift/i, 'pscreen'], [/money|spend|budget|balance/i, 'money'], [/meal|dinner|pantry|food|weight|workout|body/i, 'body'], [/today|plan|schedule|to-?do/i, 'today'], [/pace|efficien|launch|dev|backlog/i, 'dev'], [/home|house/i, 'home']];
   function slateTap(key, to) {
@@ -826,7 +946,7 @@
     if (to) go(has(to) ? to : 'today', true);
   }
   function renderSlate() {
-    const G = window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null;
+    const G = slateGlance();
     const r1 = (x) => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
     const q0 = (data.pkQueue || [])[0], q0t = q0 && String(q0.line || '').replace(/^[A-Za-z]+-[\w-]+:\s*/, '').replace(/\s*\(time not given[^)]*\)/, '').trim();
     const growing = G && G.net <= 0 && G.inflow > 0, effLow = G && G.eff != null && G.eff < G.effT;
@@ -835,42 +955,54 @@
     if (growing) { say = G.net < 0 ? 'The list is growing faster than it closes.' : 'The list isn’t shrinking yet.'; sayKey = 'sentence: list growing'; }
     else if (effLow) { say = 'Efficiency is under its target.'; sayKey = 'sentence: efficiency low'; }
     $('slate-say').textContent = say;
-    const H = data.slateHabits && !data.slateHabits.error ? data.slateHabits : { taps: {}, asks: [] }, hr = new Date().getHours();
+    // An assistant's view (show), on top until it ends
+    const sw = data.slateShow && data.slateShow.view, swUntil = data.slateShow && Date.parse(data.slateShow.until);
+    const swOn = sw && (!swUntil || swUntil > Date.now());
+    put('slate-show', swOn ? drawView(Object.assign({}, sw, { note: [sw.note, 'from ' + (data.slateShow.by || 'an assistant')].filter(Boolean).join(' · ') }), () => slateTap('show: ' + String(sw.title).slice(0, 40), '')) : null);
+    const H = data.slateHabits && !data.slateHabits.error ? data.slateHabits : { taps: {}, asks: [] }, hr = new Date().getHours(), S = H.stats || {};
     const near = (arr) => !arr ? 0 : (arr[hr] || 0) + 0.5 * ((arr[(hr + 23) % 24] || 0) + (arr[(hr + 1) % 24] || 0));
     const habit = (key) => Math.min(3, 0.6 * near((H.taps || {})[key]));
     const ever = (key) => (H.taps || {})[key] ? H.taps[key].reduce((a, b) => a + b, 0) : 0;
-    const base = (key) => (Object.keys(H.taps || {}).length && !ever(key) ? 0.5 : 1);
+    const ignored = (key) => !!S[key] && S[key].shown >= 10 && !S[key].tapped; // step 4: shown 10+ times in 28 days, never tapped
+    const base = (key) => (ignored(key) ? 0.2 : Object.keys(H.taps || {}).length && !ever(key) ? 0.5 : 1);
     const cards = [];
     if (q0t) cards.push({ key: 'next', score: 2.5 + habit('next'), draw: () => ['Yours next: ', el('b', { text: tidy(q0t) }), q0.frees ? ' · ' + tidy(q0.frees) : ''] });
     if (G) {
       cards.push({ key: 'pace', to: 'dev', off: growing, score: base('pace') + (growing ? 3 : 0) + habit('pace'), draw: () => ['Pace ', el('b', { text: r1(G.rate) + ' closed' }), ' · ' + r1(G.inflow) + ' added a day · ' + G.pct + '% of launch done'] });
       if (G.eff != null) cards.push({ key: 'efficiency', to: 'dev', off: effLow, score: base('efficiency') + (effLow ? 3 : 0) + habit('efficiency'), draw: () => ['Efficiency ', el('b', { text: String(G.eff) }), ' · target ' + G.effT] });
     }
-    (H.asks || []).forEach((a) => { const sc = 0.8 * near(a.hours); if (sc >= 0.8) { const m = SLATE_GO.find((x) => x[0].test(a.text)); cards.push({ key: 'ask: ' + a.text.slice(0, 40), to: m ? m[1] : '', score: sc, draw: () => ['Around now you often ask for ', el('b', { text: a.text })] }); } });
-    const top = cards.sort((a, b) => b.score - a.score).slice(0, 3);
+    (H.asks || []).forEach((a) => { const k = 'ask: ' + a.text.slice(0, 40), sc = 0.8 * near(a.hours) * (ignored(k) ? 0.25 : 1); if (sc >= 0.8) { const m = SLATE_GO.find((x) => x[0].test(a.text)); cards.push({ key: k, to: m ? m[1] : '', ask: a.text, score: sc, draw: () => ['Around now you often ask for ', el('b', { text: a.text })] }); } });
+    // NeoHippo's cards (step 2b): drawn as cards, scored in the same pool
+    const MEMBASE = { 'memory: on this day': 1.5, 'memory: today': 1.3, 'memory: lately': 0.9 };
+    (Array.isArray(H.cards) ? H.cards : []).forEach((c) => { if (!c || !c.key || !c.title) return;
+      cards.push({ key: c.key, mem: c, score: (MEMBASE[c.key] || 0.8) * base(c.key) + habit(c.key) }); });
+    const slots = (Array.isArray(H.cards) && H.cards.length) || swOn ? 4 : 3;
+    const top = cards.sort((a, b) => b.score - a.score).slice(0, slots);
     put('slate-lines', ...top.map((c) => {
       if (c.key === 'next') return el('p', { class: 'slate-line slate-next', id: 'slate-next' }, ...c.draw());
+      if (c.mem) { const v = driveId(c.mem.link) ? { kind: 'photo', title: c.mem.title, link: c.mem.link, note: c.mem.text } : { kind: 'text', title: c.mem.title, text: c.mem.text, note: c.mem.when }; return drawView(v, () => slateTap(c.key, '')); }
       const b = el('button', { type: 'button', class: 'slate-line' + (c.off ? ' off' : '') }, ...c.draw());
-      b.addEventListener('click', () => slateTap(c.key, c.to)); return b; }));
-    const told = [sayKey].concat(top.map((c) => c.key)).join(' | ');
+      b.addEventListener('click', () => (c.ask ? (slateTap(c.key, ''), slateInput(c.ask, false)) : slateTap(c.key, c.to))); return b; }));
+    const told = [sayKey].concat(swOn ? ['show: ' + String(sw.title).slice(0, 40)] : []).concat(top.map((c) => c.key)).join(' | ');
     if (shown === 'slate' && told !== slateTold) {
       slateShownAt = performance.now(); slateTold = told;
       if ((data.can || []).includes('view')) post({ action: 'view', view: 'slate', shown: told.split(' | ') }).catch(() => {});
     }
   }
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
-  (() => { // Talk on the slate: tap to listen, tap to stop (reset at once, B-095 fix), tap again to send what was heard
+  if ($('slate-ask')) $('slate-ask').addEventListener('submit', (e) => { e.preventDefault(); const q = $('slate-q'), t = q.value; q.value = ''; slateInput(t, false).catch(() => { q.value = t; }); });
+  (() => { // Talk on the slate: tap to listen, tap to stop (reset at once, B-095 fix), tap again to send what was heard;
+    // what was heard is answered with a card and one spoken sentence (step 5), or kept as a capture
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-heard'); if (!b) return;
     let rec = null, heard = '', ceiling = null;
     const idle = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = heard ? 'Send' : 'Talk'; };
     const end = (r) => { if (rec === r) idle(); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
-    const send = async () => { const text = heard; heard = ''; b.textContent = 'Talk'; out.textContent = 'Sending…';
-      try { await post({ action: 'todo', text, private: true }); out.textContent = 'Got it: ' + text; load(true); }
-      catch (e) { heard = text; b.textContent = 'Send'; out.textContent = 'That didn’t send: ' + String(e.message).replace(/^refused: /, ''); } };
+    const send = async () => { const text = heard; heard = ''; b.textContent = 'Talk'; out.hidden = false; out.textContent = '“' + text + '”';
+      try { await slateInput(text, true); } catch (e) { heard = text; b.textContent = 'Send'; } };
     b.addEventListener('click', () => {
       if (rec) { end(rec); return; }
       if (heard) { send(); return; }
-      if (!SR) { go('today', true); const t = $('add-text'); if (t) t.focus(); return; } // no speech here: the typed box
+      if (!SR) { const q = $('slate-q'); if (q) { q.focus(); return; } go('today', true); const t = $('add-text'); if (t) t.focus(); return; } // no speech here: the typed box
       const r = new SR(); rec = r; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim(); out.hidden = !heard; out.textContent = heard; };
       r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); idle(); };
