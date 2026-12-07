@@ -37,8 +37,8 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
   const g = p.locator('#slate-talk'), made0 = await p.evaluate(() => window.__sr.made);
   await g.evaluate((e) => e.click());
   await p.evaluate(() => window.__lastSR.onresult({ results: [Object.assign([{ transcript: 'Hi Ragnar' }], { isFinal: false })] }));
-  await p.clock.runFor(1600); await p.clock.runFor(100);
-  ok('tomten: 1.5 s after the last words it sends, though onend never fires; a greeting goes to Ragnar', posts.some((x) => x.action === 'ask' && x.q === 'Hi Ragnar') && !posts.some((x) => x.action === 'todo' && x.text === 'Hi Ragnar'), JSON.stringify(posts.slice(-3)));
+  await p.clock.runFor(2400); await p.clock.runFor(100);
+  ok('tomten: 2.3 s after the last words it sends, though onend never fires; a greeting goes to Ragnar', posts.some((x) => x.action === 'ask' && x.q === 'Hi Ragnar') && !posts.some((x) => x.action === 'todo' && x.text === 'Hi Ragnar'), JSON.stringify(posts.slice(-3)));
   await g.evaluate((e) => e.click());
   ok('tomten: the next tap makes a fresh recognizer and listens again', (await p.evaluate(() => window.__sr.made)) === made0 + 2 && (await g.getAttribute('aria-pressed')) === 'true');
   // CTO Dec 7 (B-096): a phone can type too: holding the tomten opens the box, and the hold does not start listening

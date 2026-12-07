@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '117'; // bump with version.txt on every release
+  const BUILD = '118'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1314,9 +1314,9 @@
       if (!SR) { typeOpen(''); return; }
       stopVoice(); try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
       try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (_) {}
-      const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
+      const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = true; // PK Dec 7 09:32 'he started talking before i finished my long question': the recognizer no longer stops at the first pause
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
-        if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
+        if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 1700 : 2300); }; // a breath mid-question is not the end of it: 1.7 s of quiet after a finished phrase, 2.3 s otherwise (was 0.4 and 1.5)
       r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (autoTurn && /not-allowed|service-not-allowed/.test(e.error || '')) { autoTurn = false; idle(); out.textContent = 'Tap me to keep talking.'; return; } if (/not-allowed|service-not-allowed/.test(e.error || '')) { alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); typeOpen(''); } if (heard) end(r); else idle(); };
       r.onend = () => { if (rec === r) end(r); };
       askWarm(); // B-112: wake ragnar-ask while PK talks
