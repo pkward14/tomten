@@ -1,8 +1,8 @@
 /* tomten app: one screen per room, all read from PK's record sheets through his Apps Script web app. */
 (() => {
   'use strict';
-  const POLL_MS = 60 * 1000;
-  const BUILD = '95'; // bump with version.txt on every release
+  const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
+  const BUILD = '96'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -82,13 +82,18 @@
   let data = null, last = 0, inflight = null;
   try { const c = store.get('life.cache'); if (c) data = JSON.parse(c); } catch (_) {}
 
-  async function load(force) {
-    checkVersion();
+  // B-091 1d: what a read says, without the stamps that change every read, so a quiet poll can tell if anything moved
+  const readSig = (j) => { try { return JSON.stringify(j, (k, v) => (k === 'at' || k === 'heartbeat' || k === 'timer' ? undefined : v)); } catch (_) { return ''; } };
+  let lastSig = '', feedsAt = 0, redrawLater = false;
+  const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable); };
+  document.addEventListener('focusout', () => { setTimeout(() => { if (redrawLater && !typing()) { redrawLater = false; render(); } }, 0); });
+  async function load(force, quiet) {
+    if (!quiet) checkVersion();
     const { url, key } = conn();
     if (!url || !key) return showSetup();
     if (inflight) return inflight;
     // B-093: on open the stored copy is already on screen; say how old it is while the fresh read is on its way
-    $('fresh').textContent = data && !last ? 'Updating… showing ' + (data.today && data.today !== iso(new Date()) ? nice(data.today) + ', ' : '') + stamp(data.at) : 'Updating…';
+    if (!quiet) $('fresh').textContent = data && !last ? 'Updating… showing ' + (data.today && data.today !== iso(new Date()) ? nice(data.today) + ', ' : '') + stamp(data.at) : 'Updating…';
     const tRead = performance.now();
     inflight = (HOSTED ? rpc('lifeRead', key)
       : fetch(url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key) + '&api=1', { cache: 'no-store' }).then((r) => r.json()))
@@ -100,12 +105,15 @@
         }
         store.del('life.denied');
         if (j.error) throw new Error(j.error);
+        const sig = readSig(j), same = quiet && sig === lastSig; lastSig = sig;
         data = j; last = Date.now(); store.set('life.cache', JSON.stringify(j));
         if (pendingDone.size) (data.admin || []).forEach((r) => { if (pendingDone.has(r.ID)) r.Status = 'Done'; }); // a tick still on its way stays ticked (B-093)
         if (pendingPantry.size) (data.pantry || []).forEach((r) => { if (pendingPantry.has(r.Item)) r.Status = pendingPantry.get(r.Item); });
-        markSeen(j); tellView(shown, true);
-        loadFeeds();
+        if (!quiet || Date.now() - feedsAt > POLL_MS * 4) { feedsAt = Date.now(); loadFeeds(); } // members' backends stay at about once a minute
         $('banner').hidden = !installHint;
+        if (same) { tellSpeed(Math.round(performance.now() - tRead)); return; } // B-091 1d: nothing moved, so no redraw (focus and VoiceOver stay put)
+        markSeen(j); tellView(shown, true);
+        if (quiet && typing()) { redrawLater = true; return; } // never redraw under someone typing; redraw when they leave the box
         render();
         tellSpeed(Math.round(performance.now() - tRead));
       })
@@ -1540,7 +1548,7 @@
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (_) {}
     setTimeout(() => { const mic = $('add-mic'), box = $('add-text'); if (doWhat === 'talk' && mic && !mic.hidden) mic.click(); else if (box) box.focus(); }, 250);
   }
-  setInterval(() => { if (document.visibilityState === 'visible' && conn().url) load(); }, POLL_MS);
+  setInterval(() => { if (document.visibilityState === 'visible' && conn().url) load(false, true); }, POLL_MS);
   setInterval(freshLine, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conn().url && Date.now() - last > 20000) load(); });
   if (HOSTED) { const c = $('coach-link'); if (c) c.hidden = true; const f = $('forget'); if (f) f.hidden = true; }
