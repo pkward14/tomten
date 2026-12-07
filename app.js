@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '106'; // bump with version.txt on every release
+  const BUILD = '107'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -912,7 +912,7 @@
   // Ragnar's voice (PK Dec 6 20:05: the phone's own voice): Apple's 'Grandpa' when the device has it, else the lowest
   // English male voice it has, slowed and pitched down a little
   let ragnarVoice = null;
-  const pickVoice = () => { try { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); ragnarVoice = vs.find((v) => /grandpa/i.test(v.name)) || vs.find((v) => /\b(rocko|fred|ralph|reed|eddy|daniel|aaron|arthur|gordon)\b/i.test(v.name)) || vs.find((v) => /male/i.test(v.name)) || null; } catch (_) { ragnarVoice = null; } };
+  const pickVoice = () => { try { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang) && v.localService !== false); ragnarVoice = vs.find((v) => /grandpa/i.test(v.name)) || vs.find((v) => /\b(rocko|fred|ralph|reed|eddy|daniel|aaron|arthur|gordon)\b/i.test(v.name)) || vs.find((v) => /male/i.test(v.name)) || null; } catch (_) { ragnarVoice = null; } };
   try { if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener('voiceschanged', pickVoice); } } catch (_) {}
   // iOS speaks from script only after a tap has spoken in this page; build 104 unlocked and then cancelled in the same
   // tap, so Ragnar's answer was never heard (PK 22:02). Now: unlock once with a silent word, never cancel the unlock,
@@ -928,7 +928,7 @@
     let started = false;
     try {
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); trail('spoke'); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
+      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); trail('spoke with ' + (ragnarVoice ? ragnarVoice.name : 'the default voice')); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
       u.addEventListener('error', (e) => { gnome(''); document.body.classList.add('slate-words'); trail('voice error ' + (e && e.error || '')); });
       if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8;
       speechSynthesis.speak(u);
@@ -1160,18 +1160,31 @@
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-hello'); if (!b) return;
     if (!SR && $('slate-more')) $('slate-more').hidden = false;
     let rec = null, heard = '', ceiling = null, quietT = null;
+    // On a Mac (or any keyboard): Space talks, any letter opens a box to type to Ragnar, Enter sends, Esc closes.
+    // A browser with no speech (Firefox) gets the box on tap. Same path as talking, so he answers out loud the same.
+    const box = el('input', { id: 'slate-type', type: 'text', class: 'slate-type', 'aria-label': 'Type to Ragnar', placeholder: 'Type to Ragnar, Enter to send', autocomplete: 'off', enterkeyhint: 'send', hidden: true });
+    b.parentNode.insertBefore(box, b.nextSibling);
+    const typeOpen = (c) => { box.hidden = false; box.value = c || ''; box.focus(); };
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { box.hidden = true; box.value = ''; b.focus(); }
+      else if (e.key === 'Enter' && box.value.trim()) { const t = box.value.trim(); box.value = ''; unlockVoice(); out.textContent = '“' + t + '”'; trail('typed ' + t.length + ' chars'); slateInput(t, false).catch(() => gnome('')); } });
+    document.addEventListener('keydown', (e) => {
+      if (!document.body.classList.contains('blank') || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === ' ' && t !== b) { e.preventDefault(); b.click(); }
+      else if (e.key.length === 1 && /\S/.test(e.key)) { e.preventDefault(); typeOpen(e.key); }
+    });
     const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
     const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else out.textContent = ''; };
     const end = (r) => { finish(r); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
     b.addEventListener('click', () => {
       if (rec) { end(rec); return; }
       unlockVoice();
-      if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
+      if (!SR) { typeOpen(''); return; }
       try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
-      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); if (heard) end(r); else idle(); };
+      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); if (heard) end(r); else idle(); };
       r.onend = () => { if (rec === r) end(r); };
       try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('mic on'); ceiling = setTimeout(() => end(r), 15000); } catch (err) { trail('mic start failed ' + (err && err.name || '')); out.textContent = 'The microphone didn’t start. Tap again.'; idle(); }
     });

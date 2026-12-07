@@ -340,3 +340,6 @@ body.slate-visual .slate-talk { width: min(28vw, 18vh); }
 @keyframes gnome-think { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 @keyframes gnome-speak { from { transform: scale(1); } to { transform: scale(1.04); } }
 @media (prefers-reduced-motion: reduce) { .slate-talk, .slate-talk svg { animation: none !important; transition: none; } .slate-talk.listening { outline: 4px solid var(--accent); outline-offset: 4px; } .slate-talk.thinking { opacity: .8; } }
+
+.slate-type { display: block; width: min(560px, 100%); margin: 14px auto 0; font: inherit; font-size: 18px; padding: 12px 16px; border-radius: 14px; border: 1px solid var(--line, #ccc); background: var(--card, transparent); color: inherit; }
+.slate-type[hidden] { display: none; }

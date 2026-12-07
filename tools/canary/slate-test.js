@@ -62,11 +62,20 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('show: an expired view is not drawn', await p2.locator('#slate-show .v-card').count() === 0); await c2.close();
     ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
+  { // Mac: any letter opens a box to type to Ragnar, Enter asks him, Esc closes it (PK Dec 6 22:09)
+    const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
+    await p.keyboard.press('h'); await p.waitForTimeout(100);
+    ok('mac: a letter opens the type box with it', await p.evaluate(() => { const b = document.getElementById('slate-type'); return !!b && !b.hidden && b.value === 'h' && document.activeElement === b; }));
+    await p.keyboard.type('ow are you'); await p.keyboard.press('Enter'); await p.waitForTimeout(500);
+    ok('mac: Enter asks Ragnar what was typed', posts.some((x) => x.action === 'ask' && /how are you/i.test(x.q || '')), JSON.stringify(posts.map((x) => x.action)));
+    await p.keyboard.press('Escape'); ok('mac: Esc closes the box', await p.evaluate(() => document.getElementById('slate-type').hidden));
+    ok('mac: no page errors', !errs.length, errs.join('; ')); await ctx.close();
+  }
   { // ask and tell: Talk is the only control; an answer takes over the whole slate (PK Dec 6 17:52)
     const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
     const say = () => p.evaluate(() => document.getElementById('slate-say').textContent), body = () => p.evaluate(() => document.getElementById('slate-lines').textContent);
     const ask = async (t) => { await p.evaluate((x) => window.TomtenSlate.input(x), t); await p.waitForTimeout(500); };
-    ok('Talk is the only control: no text box, no Everything else while speech works', await p.evaluate(() => !document.querySelector('#slate input, #slate form') && [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent).map((x) => x.className).join(',') === (window.webkitSpeechRecognition || window.SpeechRecognition ? 'slate-talk' : 'slate-talk,slate-more')));
+    ok('Talk is the only control: no text box, no Everything else while speech works', await p.evaluate(() => ![...document.querySelectorAll('#slate input, #slate form')].some((x) => x.offsetParent) && [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent).map((x) => x.className).join(',') === (window.webkitSpeechRecognition || window.SpeechRecognition ? 'slate-talk' : 'slate-talk,slate-more')));
     await ask('what are we low on?');
     let a = await body(); const q = posts.find((x) => x.action === 'ask');
     ok('p41: Ragnar answers a pantry question in his words and chooses to show the low-or-out list', /Oat milk is gone/.test(await say()) && /Low or out/.test(a) && /Oat milk/.test(a) && !/Rice/.test(a) && !/Pace/.test(a), (await say()) + ' | ' + a);
