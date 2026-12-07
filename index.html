@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap">
 <script>try{var th=localStorage.getItem("tomten.theme");if(th==="light"||th==="dark")document.documentElement.dataset.theme=th;}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=47">
+<link rel="stylesheet" href="style.css?v=48">
 </head>
 <body>
 <div class="lock" id="lock" hidden>
@@ -41,12 +41,12 @@
   <!-- SLATE (B-096, D-072): the blank-slate home. Nearly empty on purpose: one sentence that changes with what
        matters most, two quiet numbers, and Talk. Opened when System Screens has a Shape 'home' row naming it. -->
   <section class="screen slate" id="slate" data-title="Home" hidden>
-    <div class="slate-show" id="slate-show"></div>
-    <p class="slate-hello" id="slate-hello"></p>
+    <p class="slate-hello" id="slate-hello" aria-live="polite"></p>
     <p class="slate-say" id="slate-say" aria-live="polite"></p>
-    <div class="slate-lines" id="slate-lines" aria-live="polite"></div>
+    <div class="slate-show" id="slate-show"></div>
+    <div class="slate-lines" id="slate-lines"></div>
     <div class="slate-foot">
-      <button type="button" class="slate-talk" id="slate-talk" aria-pressed="false">Talk</button>
+      <button type="button" class="slate-talk" id="slate-talk" aria-pressed="false" aria-label="Talk to Ragnar"><svg viewBox="0 0 200 200" aria-hidden="true" focusable="false"><path d="M46 122 C 80 120 120 120 154 122 C 154 148 128 176 100 198 C 72 176 46 148 46 122 Z" fill="#FBF8F2"/><path d="M46 122 C 54 92 78 50 110 18 C 118 10 132 8 136 18 C 128 22 122 32 124 46 C 130 72 146 98 154 122 C 120 132 80 132 46 122 Z" fill="#801818"/><path d="M94 153.6 C 97.5 152.6 102.5 152.6 106 153.6" fill="none" stroke="#8C7B6B" stroke-width="3.6" stroke-linecap="round"/><circle cx="100" cy="128" r="17" fill="#E9A98A"/></svg></button>
       <button type="button" class="slate-more" id="slate-more" hidden>Everything else</button>
     </div>
   </section>
@@ -260,6 +260,6 @@
   </nav>
 </div>
 <script src="devboard.js?v=11"></script>
-<script src="app.js?v=79"></script>
+<script src="app.js?v=80"></script>
 </body>
 </html>

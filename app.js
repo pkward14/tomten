@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '102'; // bump with version.txt on every release
+  const BUILD = '103'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -914,7 +914,7 @@
   let ragnarVoice = null;
   const pickVoice = () => { try { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); ragnarVoice = vs.find((v) => /grandpa/i.test(v.name)) || vs.find((v) => /\b(rocko|fred|ralph|reed|eddy|daniel|aaron|arthur|gordon)\b/i.test(v.name)) || vs.find((v) => /male/i.test(v.name)) || null; } catch (_) { ragnarVoice = null; } };
   try { if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener('voiceschanged', pickVoice); } } catch (_) {}
-  const speak = (s, then) => { if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; } try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8; if (then) u.onend = () => then(); speechSynthesis.speak(u); } catch (_) { if (then) then(); } };
+  const speak = (s, then) => { if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; } try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.onstart = () => gnome('speaking'); u.addEventListener('end', () => gnome('')); if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8; if (then) u.onend = () => then(); speechSynthesis.speak(u); } catch (_) { if (then) then(); } };
   const unlockVoice = () => { try { if (window.speechSynthesis && !slateQuiet()) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (_) {} }; // iOS speaks later only once a tap has spoken
   let slateListen = null; // set by Talk: listen again after an answer, as the glasses do
   const clipT = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : String(s));
@@ -932,13 +932,21 @@
   // it), then the slate goes back to home by itself; saying 'home' or 'never mind' goes back at once.
   let slateAnswerKey = '', slateAnswerUntil = 0, slateHomeTimer = null;
   const SLATE_HOLD_MS = 90000;
+  // PK Dec 6 21:36: the screen is the tomten; Ragnar answers out loud, and only a picture worth showing comes up on
+  // screen (a chart, a list from the sheets, a photo, a link to copy). What PK is saying shows while he says it. In
+  // 'quiet' mode, or with no voice on the device, the words show too, since nothing is spoken.
+  const slateTalks = () => !slateQuiet() && !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+  const visual = (n) => { if (n) n.dataset.visual = '1'; return n; };
+  const gnome = (state) => { const b = $('slate-talk'); if (!b) return; ['listening', 'thinking', 'speaking'].forEach((c) => b.classList.toggle(c, c === state)); };
   function slateMorph(say, nodes, hold, heard) {
     slateAnswerUntil = Date.now() + (hold || SLATE_HOLD_MS); document.body.classList.add('answering');
-    $('slate-hello').textContent = heard ? '“' + heard + '”' : ''; $('slate-say').textContent = say; put('slate-show'); put('slate-lines', ...nodes.filter(Boolean));
+    const show = nodes.filter(Boolean).filter((n) => !slateTalks() || (n.dataset && n.dataset.visual === '1'));
+    $('slate-hello').textContent = heard ? '“' + heard + '”' : ''; $('slate-say').textContent = say; put('slate-show'); put('slate-lines', ...show);
+    document.body.classList.toggle('slate-visual', show.length > 0); document.body.classList.toggle('slate-words', !slateTalks());
     clearTimeout(slateHomeTimer); slateHomeTimer = setTimeout(slateHome, hold || SLATE_HOLD_MS);
   }
   function slateHome() {
-    slateAnswerUntil = 0; slateAnswerKey = ''; slateLast = ''; clearTimeout(slateHomeTimer); document.body.classList.remove('answering');
+    slateAnswerUntil = 0; slateAnswerKey = ''; slateLast = ''; clearTimeout(slateHomeTimer); document.body.classList.remove('answering', 'slate-visual'); gnome('');
     if (data) renderSlate();
   }
   // Like the glasses in The Hayward Fault (PK Dec 6 18:15): it opens on a greeting and one question, answers by
@@ -965,7 +973,7 @@
     if (/^(what|which|list|show( me)?)\s+(my\s+|the\s+)?(screens|devices|displays|tvs|microphones|mics|tags|sensors)\b|^(my\s+)?(screens|devices)\??$/i.test(text) && data.access) {
       const d = devs(), ago = (t) => (t ? 'last seen ' + t : 'not used yet');
       slateMorph(d.length ? d.length + (d.length === 1 ? ' device.' : ' devices.') : 'No screens or microphones yet. Say “add a screen in the living room”.',
-        d.length ? [drawView({ kind: 'list', title: 'Your devices', items: d.map((k) => ({ text: k.key + (k.scope === 'show' ? ' screen' : ' microphone or tag'), sub: ago(k.last) })) }), el('p', { class: 'slate-else', text: 'Say “switch off the ' + d[0].key + ' ' + (d[0].scope === 'show' ? 'screen' : 'microphone') + '” to stop one.' })] : [], 0, text);
+        d.length ? [visual(drawView({ kind: 'list', title: 'Your devices', items: d.map((k) => ({ text: k.key + (k.scope === 'show' ? ' screen' : ' microphone or tag'), sub: ago(k.last) })) }))] : [], 0, text); speak(d.length ? d.length + ' devices. Say switch off and its name to stop one.' : 'No screens or microphones yet.');
       return;
     }
     hm = /^(?:switch off|turn off|remove|forget|disconnect|unpair)\s+(?:the\s+|my\s+)?(.+?)\s+(screen|tv|display|tablet|monitor|microphone|mic|speaker|tag|sensor|button|shortcut)[.!]?$/i.exec(text);
@@ -996,7 +1004,7 @@
           { text: 'Add “Get Contents of URL”, paste the link', sub: 'Method POST, Request Body JSON' },
           { text: 'Add the field here = true', sub: 'it says only that you’re in ' + place },
           { text: 'Run Immediately, then Done', sub: 'no to-do is made; words go in a text field instead' }] })];
-        slateMorph(kind === 'show' ? 'Open this on the ' + place + ' screen.' : 'Tap to copy the ' + place + ' link, then make the Shortcut.', [drawView({ kind: 'text', title: kind === 'show' ? 'Tap to send it (AirDrop, Messages) · shown once' : 'Tap to copy · shown once', text: link }, share), ...steps], 300000, text);
+        slateMorph(kind === 'show' ? 'Open this on the ' + place + ' screen.' : 'Tap to copy the ' + place + ' link, then make the Shortcut.', [visual(drawView({ kind: 'text', title: kind === 'show' ? 'Tap to send it (AirDrop, Messages) · shown once' : 'Tap to copy · shown once', text: link }, share)), ...steps.map(visual)], 300000, text);
         load(true);
       } catch (e) { slateMorph('That didn’t work: ' + String(e.message).replace(/^refused: /, ''), [], 8000, text); }
       return;
@@ -1006,18 +1014,19 @@
       if (!nav || /everything|tabs/i.test(nav[1])) { slateHome(); go('today', true); return; }
       const m = SLATE_GO.find((x) => x[0].test(nav[1])); if (m && has(m[1])) { slateHome(); go(m[1], true); return; }
     }
-    const anyElse = () => el('p', { class: 'slate-else', text: 'Anything else?' });
+    const anyElse = () => null; // Ragnar asks by listening again, not with a line
     const listenAgain = () => { if (spoken && slateListen && slateAnswerUntil > Date.now()) slateListen(); };
     if (SLATE_UP.test(text)) { // the glance: what the pool scores highest now (rules, habits, NeoHippo cards)
       const P = slatePool(), top = P.cards.slice(0, 4);
-      slateMorph(P.say, [...top.map((c) => slateCardEl(c, P)), anyElse()], 0, text); slateReport([P.sayKey].concat(top.map((c) => c.key)));
-      if (spoken) speak(P.say, listenAgain); return;
+      const told = [P.say].concat(top.filter((c) => !c.mem && c.draw).map((c) => { const d = el('span', null, ...c.draw()); return d.textContent; })).concat(top.filter((c) => c.mem).map((c) => c.mem.title + ': ' + c.mem.text)).slice(0, 4).join('. ');
+      slateMorph(told, top.map((c) => { const n = slateCardEl(c, P); return c.mem && driveId(c.mem.link) ? visual(n) : n; }), 0, text); slateReport([P.sayKey].concat(top.map((c) => c.key)));
+      speak(told, listenAgain); return;
     }
     if (!ASKY.test(text) && !(slateLast && SLATE_FOLLOW.test(text))) { // a capture: the private list, through the same recognizer as before (B-095 3b)
       slateMorph('Got it…', [], 0, text);
       try {
         const t = String(await post({ action: 'todo', text, private: true })), m = /^ok said: (.+)$/.exec(t), said = m ? m[1] : 'Got it. It’s on your list.';
-        slateMorph(said, [anyElse()], 15000, text); say(said); load(true);
+        slateMorph(said, [], 15000, text); speak(said); load(true);
       } catch (e) { const why = 'That didn’t send.'; slateMorph(why, [drawView({ kind: 'text', title: String(e.message).replace(/^refused: /, ''), text })], 0, text); say(why); throw e; }
       return;
     }
@@ -1025,8 +1034,8 @@
     const asked = tgt ? (tgt[1] + ' ' + tgt[3]).replace(/\s+([?.!])/g, '$1').replace(/\s+/g, ' ').trim() : text;
     const q = slateLast && SLATE_FOLLOW.test(asked) ? slateLast + '. ' + asked : asked;
     const local = askLocal(asked) || (q !== asked ? askLocal(q) : null), key = 'ask: ' + asked.slice(0, 40); slateAnswerKey = key; slateLast = q;
-    const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local ? [drawView(local, tapLocal)] : []);
-    slateMorph(local ? local.say : 'Looking…', cards(), 0, text);
+    const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local && local.kind !== 'text' ? [visual(drawView(local, tapLocal))] : []);
+    slateMorph(local ? local.say : 'Looking…', cards(), 0, text); gnome('thinking');
     let mems = [], rag = null;
     if (can.includes('ask')) {
       try { const t = String(await post({ action: 'ask', q, local: !!local, shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
@@ -1038,7 +1047,8 @@
       const b = el('button', { type: 'button', class: 'slate-else slate-how', 'aria-expanded': 'false', text: 'How I know · ' + used.length + (used.length === 1 ? ' memory' : ' memories') });
       b.addEventListener('click', () => { b.replaceWith(drawView(memView(used))); }); return b; })() : null;
     const ragCard = rag && rag.answer && rag.answer !== rag.say ? drawView({ kind: 'text', title: 'Ragnar', text: rag.answer }) : null;
-    slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, rag ? [...cards(), ragCard, how, anyElse()] : [...cards(), mv ? drawView(mv) : null, anyElse()], 0, text);
+    const pic = mems.find((x) => driveId(x.link)), picCard = pic ? visual(drawView({ kind: 'photo', title: String(pic.when || '').slice(0, 10), link: pic.link, note: clipT(pic.text, 140) })) : null;
+    gnome(''); slateMorph(place ? sentence + ' On the ' + place + ' screen.' : sentence, rag ? [...cards(), picCard, ragCard, how] : [...cards(), picCard || (mv ? drawView(mv) : null)], 0, text);
     // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
     const fv = local ? Object.assign({}, local) : rag ? { kind: 'text', title: 'Ragnar', text: rag.answer } : mv; if (fv) { delete fv.to; delete fv.say; }
     if (fv && can.includes('show') && can.includes('here')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
@@ -1096,7 +1106,8 @@
   function renderSlate() {
     if (slateAnswerUntil > Date.now()) return; // an answer holds the screen (morph)
     const P = slatePool(), h = new Date().getHours(), name = String(me().who || '').split(' ')[0];
-    $('slate-hello').textContent = 'Good ' + (h < 5 ? 'evening' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening') + (name ? ', ' + name : '') + '.';
+    $('slate-hello').textContent = '';
+    document.body.classList.remove('slate-visual'); document.body.classList.toggle('slate-words', !slateTalks()); void h; void name;
     $('slate-say').textContent = 'What would you like to see?';
     // An assistant's view (show), on top until it ends
     // A view shows here when it was sent to no place and isn't this phone's own echo, or (K-104) this device has a place
@@ -1104,36 +1115,36 @@
     const myPlace = slatePlaceNorm(store.get('life.place') || ''), S0 = data.slateShow || null, hereP = data.here && data.here.place;
     const forMe = S0 && (myPlace ? (S0.place ? S0.place === myPlace : (S0.follow && hereP === myPlace)) : (!S0.echo && !S0.place));
     const sw = forMe && S0.view, swUntil = data.slateShow && Date.parse(data.slateShow.until), swOn = sw && (!swUntil || swUntil > Date.now());
-    put('slate-show', swOn ? drawView(Object.assign({}, sw, { note: [sw.note, 'from ' + (data.slateShow.by || 'an assistant')].filter(Boolean).join(' · ') }), () => slateTap('show: ' + String(sw.title).slice(0, 40), '')) : null);
-    // 'A screen shows only what needs a human' (Dec 5): the one thing that needs PK, as one quiet line
-    let nb = null;
-    if (P.q0t) { nb = el('button', { type: 'button', class: 'slate-line slate-next', id: 'slate-next' }, 'One thing needs you: ', el('b', { text: P.tidy(P.q0t) }));
-      nb.addEventListener('click', () => { slateTap('next', ''); slateMorph('Yours next.', [drawView({ kind: 'text', title: 'Yours next', text: P.tidy(P.q0t), note: P.q0.frees ? P.tidy(P.q0.frees) : '' })]); }); }
-    put('slate-lines', nb);
+    put('slate-show', swOn ? visual(drawView(Object.assign({}, sw, { note: [sw.note, 'from ' + (data.slateShow.by || 'an assistant')].filter(Boolean).join(' · ') }), () => slateTap('show: ' + String(sw.title).slice(0, 40), ''))) : null);
+    // PK Dec 6 21:36: nothing on the home but the tomten. What needs PK is told when he asks ('what's up').
+    put('slate-lines'); if (swOn) document.body.classList.add('slate-visual');
     slateReport(['home: glasses'].concat(P.q0t ? ['next'] : []).concat(swOn ? ['show: ' + String(sw.title).slice(0, 40)] : []));
   }
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
-  (() => { // Talk, the slate's one button: tap to listen; it sends by itself when you stop talking (or tap again to
-    // stop and send). The answer takes over the screen and its sentence is spoken (step 5). No speech in this
-    // browser: Talk asks in a text prompt instead, and 'Everything else' shows so the tabs are still reachable.
+  (() => { // The tomten is the one button: tap it to listen; it sends by itself when you stop talking (or tap again).
+    // One recognizer for the whole session (PK Dec 6 21:36: don't ask for the microphone every time): browsers that
+    // keep the grant for an open page then ask once, not on every tap. No speech here: a text prompt instead, and
+    // 'Everything else' shows so the tabs stay reachable.
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-hello'); if (!b) return;
     if (!SR && $('slate-more')) $('slate-more').hidden = false;
-    let rec = null, heard = '', ceiling = null;
-    const idle = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = 'Talk'; };
-    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; if (text) slateInput(text, true).catch(() => {}); };
-    const end = (r) => { try { r.stop(); } catch (_) {} finish(r); setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
+    let R = null, on = false, heard = '', ceiling = null, session = 0;
+    const getR = () => { if (R || !SR) return R; R = new SR(); R.lang = navigator.language || 'en-US'; R.interimResults = true; R.continuous = false;
+      R.onresult = (e) => { if (!on) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim(); if (heard) out.textContent = '“' + heard + '”'; };
+      R.onerror = (e) => { if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it once in Settings and it stays on.'); heard = ''; idle(); };
+      R.onend = () => finish(session); return R; }; // made on the first tap, then reused
+    const idle = () => { on = false; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
+    const finish = (sid) => { if (!on || sid !== session) return; idle(); const text = heard; heard = ''; if (text) slateInput(text, true).catch(() => {}); };
+    const stop = () => { const sid = session; try { R.stop(); } catch (_) {} setTimeout(() => finish(sid), 700); };
     b.addEventListener('click', () => {
-      if (rec) { end(rec); return; }
+      if (on) { stop(); return; }
       unlockVoice();
-      if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
+      if (!getR()) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
       try { speechSynthesis.cancel(); } catch (_) {}
-      const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
-      r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim(); if (heard) out.textContent = '“' + heard + '”'; };
-      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); heard = ''; idle(); };
-      r.onend = () => finish(r);
-      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening…'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
+      heard = ''; session++; on = true;
+      try { R.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to stop'); gnome('listening'); ceiling = setTimeout(stop, 15000); }
+      catch (_) { try { R.abort(); } catch (__) {} idle(); }
     });
-    slateListen = () => { if (!rec && SR) b.click(); }; // after an answer the glasses listen again; a browser that refuses without a tap just waits for one
+    slateListen = () => { if (!on && SR) b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
   })();
 
   // ---------- Elevated projects (D-048, B-085) ----------

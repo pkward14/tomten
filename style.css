@@ -319,3 +319,24 @@ body.surface { background: var(--bg); }
 .surf-say { font-family: var(--serif); font-weight: 600; font-size: clamp(28px, 4.5vw, 72px); line-height: 1.15; margin: 0; max-width: 90vw; }
 .surf-clock { font-family: var(--serif); font-size: clamp(64px, 14vw, 220px); color: var(--muted); margin: 0; letter-spacing: -.02em; opacity: .55; }
 .surf-place { color: var(--muted); font-size: clamp(14px, 1.6vw, 24px); margin: 0; opacity: .6; }
+
+/* PK Dec 6 21:36: the slate is the tomten. One big button; words only while PK speaks; a picture only when there is one */
+body.blank .top, body.blank #banner { display: none !important; }
+.slate { min-height: calc(100vh - 40px); display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding-top: 4vh; }
+.slate-hello { text-align: center; font-size: 20px; color: var(--fg); min-height: 1.4em; margin: 0; }
+.slate-say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body.slate-words .slate-say { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; text-align: center; font-size: 22px; margin: 0; }
+.slate-lines { padding-bottom: 0; }
+.slate-foot { position: static; flex: 1; display: grid; place-items: center; align-content: center; gap: 10px; }
+.slate-talk { all: unset; box-sizing: border-box; cursor: pointer; width: min(64vw, 44vh); aspect-ratio: 1; border-radius: 24%; background: var(--sage); display: grid; place-items: center; transition: width .35s ease, transform .2s ease; -webkit-tap-highlight-color: transparent; }
+.slate-talk svg { width: 78%; height: 78%; display: block; }
+.slate-talk:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.slate-talk:active { transform: scale(.97); }
+body.slate-visual .slate-talk { width: min(28vw, 18vh); }
+.slate-talk.listening { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); animation: gnome-listen 1.4s ease-out infinite; }
+.slate-talk.thinking { animation: gnome-think 1.2s ease-in-out infinite; }
+.slate-talk.speaking svg { animation: gnome-speak .5s ease-in-out infinite alternate; }
+@keyframes gnome-listen { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); } 100% { box-shadow: 0 0 0 28px transparent; } }
+@keyframes gnome-think { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes gnome-speak { from { transform: scale(1); } to { transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .slate-talk, .slate-talk svg { animation: none !important; transition: none; } .slate-talk.listening { outline: 4px solid var(--accent); outline-offset: 4px; } .slate-talk.thinking { opacity: .8; } }
