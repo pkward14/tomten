@@ -1,7 +1,7 @@
 // tomten app service worker: keeps the app shell available offline. Data always comes fresh from the network;
 // the page keeps its own last copy for offline viewing.
-const CACHE = 'tomten-shell-v119';
-const SHELL = ['./', './index.html', './style.css?v=50', './devboard.js?v=11', './app.js?v=95', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
+const CACHE = 'tomten-shell-v120';
+const SHELL = ['./', './index.html', './style.css?v=50', './devboard.js?v=11', './app.js?v=96', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

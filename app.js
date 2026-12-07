@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '119'; // bump with version.txt on every release
+  const BUILD = '120'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1078,6 +1078,8 @@
     const text = String(raw || '').replace(/\s+/g, ' ').trim(); if (!text) return;
     const can = data.can || [], say = (s) => { if (spoken) speak(s); };
     if (/^(home|back|never ?mind|cancel|clear|go home|that'?s all|no thanks|nothing)[.!]?$/i.test(text)) { slateHome(); return; }
+    if (/^(use your (own )?ears|better listening( on)?|use ragnar'?s ears)[.!]?$/i.test(text)) { store.set('life.ears', '1'); slateMorph('I’ll listen with my own ears from now on.', [], 6000, text); say('Very well, my own ears it is.'); return; }
+    if (/^(use the phone'?s (own )?(ears|listening)|better listening off|stop using your ears)[.!]?$/i.test(text)) { store.set('life.ears', '0'); slateMorph('Back to the phone’s own listening.', [], 6000, text); say('Back to the phone’s ears.'); return; }
     if (/^(quiet|be quiet|stop talking|don'?t talk|mute|text only|2d only|no voice)\b/i.test(text)) { store.set('life.slateQuiet', '1'); try { speechSynthesis.cancel(); } catch (_) {} slateMorph('Quiet. I’ll answer on screen only.', [], 6000, text); return; }
     if (/^(talk to me|speak|voice on|out loud|unmute|talk again)\b/i.test(text)) { store.del('life.slateQuiet'); slateMorph('I’ll answer out loud again.', [], 6000, text); say('I’ll answer out loud again.'); return; }
     // K-104: tomten follows PK. Where he is, whether to follow, and making a screen or microphone for a place
@@ -1309,14 +1311,47 @@
     const end = (r) => { finish(r); try { r.abort(); } catch (_) {} }; // the words are already in hand: let go of the mic at once so the speaker is free
     // CTO Dec 7 (B-096: one ask box and a mic): on a phone there was no way to type. Hold the tomten (half a second)
     // to type instead of talk: no second visible button (PK 15:43), and it works in a quiet room.
-    let pressT = null, pressed = false;
+    let pressT = null, pressed = false, ears = null;
+    // Ragnar's ears (see earsState): record, stop after 1.8 s of quiet once he has heard speech (20 s at most, or a tap),
+    // then ragnar-ask {stt} returns the words and they go the same way as spoken ones.
+    const earsListen = async () => {
+      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
+      catch (e) { trail('ears mic refused ' + (e && e.name || '')); out.textContent = 'I can’t reach the microphone.'; return; }
+      const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+      const mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined), parts = [];
+      let ctx = null, heardAt = 0, quietSince = 0, timer = null, ceil = null, done = false;
+      const stop = () => { if (done) return; done = true; clearInterval(timer); clearTimeout(ceil); try { mr.stop(); } catch (_) {} try { ctx && ctx.close(); } catch (_) {} };
+      ears = { stop };
+      mr.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop()); ears = null; idle();
+        if (!heardAt) { out.textContent = ''; trail('ears heard nothing'); return; }
+        const blob = new Blob(parts, { type: mr.mimeType || mime || 'audio/webm' }); gnome('thinking'); out.textContent = 'Hearing you…';
+        try {
+          const buf = new Uint8Array(await blob.arrayBuffer()); let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+          const t0 = Date.now(), r = await fetch(data.askUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: conn().key, stt: true, audio: btoa(bin), mime: blob.type }) });
+          const j = await r.json().catch(() => ({})), text = String(j.text || '').trim(); trail('ears ' + buf.length + ' bytes, words in ' + (Date.now() - t0) + ' ms');
+          if (!text) { gnome(''); out.textContent = j.error ? 'My ears failed: ' + String(j.error).slice(0, 60) : 'I didn’t catch that.'; return; }
+          out.textContent = '“' + text + '”'; slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); });
+        } catch (e) { gnome(''); out.textContent = 'My ears failed. Tap me to try again.'; trail('ears failed ' + String(e && e.message || '').slice(0, 40)); }
+      };
+      try { const AC = window.AudioContext || window.webkitAudioContext; ctx = new AC(); const an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); const v = new Float32Array(an.fftSize);
+        timer = setInterval(() => { an.getFloatTimeDomainData(v); let sum = 0; for (let i = 0; i < v.length; i++) sum += v[i] * v[i]; const rms = Math.sqrt(sum / v.length), now = Date.now();
+          if (rms > 0.02) { if (!heardAt) { heardAt = now; out.textContent = 'Listening… (I hear you)'; } quietSince = 0; } else if (heardAt) { if (!quietSince) quietSince = now; else if (now - quietSince > 1800) stop(); }
+          if (!heardAt && now - started > (autoTurn ? 7000 : 10000)) stop(); }, 100); } catch (_) { heardAt = Date.now(); } // no analyser: send whatever was said when tapped or at the ceiling
+      const started = Date.now(); mr.start(250); askWarm();
+      b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('ears on');
+      ceil = setTimeout(stop, 20000);
+    };
     const pressEnd = () => clearTimeout(pressT);
     b.addEventListener('pointerdown', () => { pressed = false; clearTimeout(pressT); pressT = setTimeout(() => { pressed = true; if (rec) { const r0 = rec; idle(); try { r0.abort(); } catch (_) {} } typeOpen(''); trail('typed by hold'); }, 550); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, pressEnd));
     b.addEventListener('contextmenu', (e) => e.preventDefault());
     b.addEventListener('click', () => {
       if (pressed) { pressed = false; return; } // the hold already opened the box
+      if (ears) { ears.stop(); return; }
       if (rec) { end(rec); return; }
+      if (store.get('life.ears') === '1' && window.MediaRecorder && navigator.mediaDevices && data && data.askUrl && !HOSTED) { unlockVoice(); stopVoice(); earsListen(); return; }
       unlockVoice();
       if (!SR) { typeOpen(''); return; }
       stopVoice(); try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
@@ -1722,6 +1757,14 @@
   }
   $('unlock').addEventListener('click', unlock);
   $('lock-toggle').addEventListener('click', toggleLock);
+  // PK Dec 7 12:08 ('build everything': headphone mics heard badly): Ragnar's ears. Instead of the phone's own speech
+  // recognition, the app records what PK says (echo cancelling, noise suppression) and ragnar-ask turns it into words
+  // with ElevenLabs Scribe, which copes far better with Bluetooth and room mics. Off by default; this button or
+  // 'use your ears' / 'use the phone's ears' switches it. No live captions while listening: the words show once heard.
+  const earsState = () => { const on = store.get('life.ears') === '1'; if ($('ears-toggle')) $('ears-toggle').textContent = on ? 'Use the phone’s own listening' : 'Use Ragnar’s ears';
+    if ($('ears-state')) $('ears-state').textContent = on ? 'Ragnar’s ears: on. Better with headphones and across a room; the words show once he has heard you.' : 'Listening: the phone’s own. Try Ragnar’s ears if headphones mishear you.'; };
+  if ($('ears-toggle')) $('ears-toggle').addEventListener('click', () => { store.set('life.ears', store.get('life.ears') === '1' ? '0' : '1'); earsState(); });
+  earsState();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') hiddenAt = Date.now();
     else if (lockOn() && hiddenAt && Date.now() - hiddenAt > LOCK_AFTER) showLock(true);
