@@ -76,6 +76,8 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await p.waitForTimeout(300);
     ok('morph: the answer holds the screen (a re-render does not wipe it)', /Low or out/.test(await body()));
     await ask('what do we know about daycare?');
+    await p.waitForTimeout(1700);
+    ok('if the voice never starts (no voices here), Ragnar\'s words show on screen', await p.evaluate(() => document.body.classList.contains('slate-words') && getComputedStyle(document.getElementById('slate-say')).width !== '1px'));
     ok('voice: a question only memory answers is said, with nothing on screen but the tomten', /Orinda Montessori/.test(await say()) && (await body()) === '' && await p.evaluate(() => !document.body.classList.contains('slate-visual')), (await say()) + ' | ' + (await body()));
     await p.evaluate(() => localStorage.setItem('life.slateQuiet', '1')); // the rest of this block reads the words, as quiet mode shows them
     await ask('how is efficiency?');

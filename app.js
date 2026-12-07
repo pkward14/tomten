@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '104'; // bump with version.txt on every release
+  const BUILD = '105'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -914,8 +914,24 @@
   let ragnarVoice = null;
   const pickVoice = () => { try { const vs = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)); ragnarVoice = vs.find((v) => /grandpa/i.test(v.name)) || vs.find((v) => /\b(rocko|fred|ralph|reed|eddy|daniel|aaron|arthur|gordon)\b/i.test(v.name)) || vs.find((v) => /male/i.test(v.name)) || null; } catch (_) { ragnarVoice = null; } };
   try { if (window.speechSynthesis) { pickVoice(); speechSynthesis.addEventListener('voiceschanged', pickVoice); } } catch (_) {}
-  const speak = (s, then) => { if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; } try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.onstart = () => gnome('speaking'); u.addEventListener('end', () => gnome('')); if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8; if (then) u.onend = () => then(); speechSynthesis.speak(u); } catch (_) { if (then) then(); } };
-  const unlockVoice = () => { try { if (window.speechSynthesis && !slateQuiet()) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch (_) {} }; // iOS speaks later only once a tap has spoken
+  // iOS speaks from script only after a tap has spoken in this page; build 104 unlocked and then cancelled in the same
+  // tap, so Ragnar's answer was never heard (PK 22:02). Now: unlock once with a silent word, never cancel the unlock,
+  // and if his voice has not started 1.5 s after an answer, his words show on screen instead.
+  let voiceUnlocked = false;
+  const gnomeSilent = () => { const b = $('slate-talk'); return !(b && b.classList.contains('speaking')); }; // the unlock word is silent; only cut Ragnar off mid-sentence
+  const unlockVoice = () => { if (voiceUnlocked || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceUnlocked = true; } catch (_) {} };
+  const speak = (s, then) => {
+    if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; }
+    let started = false;
+    try {
+      if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
+      u.addEventListener('error', () => { gnome(''); document.body.classList.add('slate-words'); });
+      if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8;
+      speechSynthesis.speak(u);
+      setTimeout(() => { if (!started) { document.body.classList.add('slate-words'); gnome(''); } }, 1500);
+    } catch (_) { document.body.classList.add('slate-words'); if (then) then(); }
+  };
   let slateListen = null; // set by Talk: listen again after an answer, as the glasses do
   const clipT = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : String(s));
   function slateGlance() { return window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null; }
@@ -944,7 +960,7 @@
     slateAnswerUntil = Date.now() + (hold || SLATE_HOLD_MS); document.body.classList.add('answering');
     const show = nodes.filter(Boolean).filter((n) => !slateTalks() || (n.dataset && n.dataset.visual === '1'));
     $('slate-hello').textContent = heard ? '“' + heard + '”' : ''; $('slate-say').textContent = say; put('slate-show'); put('slate-lines', ...show);
-    document.body.classList.toggle('slate-visual', show.length > 0); document.body.classList.toggle('slate-words', !slateTalks());
+    document.body.classList.toggle('slate-visual', show.length > 0); document.body.classList.toggle('slate-words', !slateTalks()); // speak() shows the words if the voice never starts
     clearTimeout(slateHomeTimer); slateHomeTimer = setTimeout(slateHome, hold || SLATE_HOLD_MS);
   }
   function slateHome() {
@@ -1147,7 +1163,7 @@
       if (rec) { end(rec); return; }
       unlockVoice();
       if (!SR) { const t = window.prompt('Ask or tell tomten'); if (t) slateInput(t, false).catch(() => {}); return; }
-      try { speechSynthesis.cancel(); } catch (_) {}
+      try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
