@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '105'; // bump with version.txt on every release
+  const BUILD = '106'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -917,6 +917,9 @@
   // iOS speaks from script only after a tap has spoken in this page; build 104 unlocked and then cancelled in the same
   // tap, so Ragnar's answer was never heard (PK 22:02). Now: unlock once with a silent word, never cancel the unlock,
   // and if his voice has not started 1.5 s after an answer, his words show on screen instead.
+  // Build 106 (PK 22:06: nothing heard, nothing seen): each step of a talk turn leaves a short trail in Memory through the
+  // view report (source 'app tap'), so a failure on the iPhone can be read without the phone in hand
+  const trail = (step) => { try { if ((data && data.can || []).includes('view')) post({ action: 'view', view: 'slate', tapped: 'voice: ' + String(step).slice(0, 60), shown: ['build ' + BUILD] }).catch(() => {}); } catch (_) {} };
   let voiceUnlocked = false;
   const gnomeSilent = () => { const b = $('slate-talk'); return !(b && b.classList.contains('speaking')); }; // the unlock word is silent; only cut Ragnar off mid-sentence
   const unlockVoice = () => { if (voiceUnlocked || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceUnlocked = true; } catch (_) {} };
@@ -925,11 +928,11 @@
     let started = false;
     try {
       if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
-      u.addEventListener('error', () => { gnome(''); document.body.classList.add('slate-words'); });
+      const u = new SpeechSynthesisUtterance(s); u.onstart = () => { started = true; gnome('speaking'); trail('spoke'); }; u.addEventListener('end', () => { gnome(''); if (then) then(); });
+      u.addEventListener('error', (e) => { gnome(''); document.body.classList.add('slate-words'); trail('voice error ' + (e && e.error || '')); });
       if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8;
       speechSynthesis.speak(u);
-      setTimeout(() => { if (!started) { document.body.classList.add('slate-words'); gnome(''); } }, 1500);
+      setTimeout(() => { if (!started) { document.body.classList.add('slate-words'); gnome(''); trail('silent, voices ' + (speechSynthesis.getVoices() || []).length + ', unlocked ' + voiceUnlocked); } }, 1500);
     } catch (_) { document.body.classList.add('slate-words'); if (then) then(); }
   };
   let slateListen = null; // set by Talk: listen again after an answer, as the glasses do
@@ -1070,6 +1073,7 @@
       b.addEventListener('click', () => { b.replaceWith(drawView(memView(used))); }); return b; })() : null;
     const ragCard = rag && rag.answer && rag.answer !== rag.say ? drawView({ kind: 'text', title: 'Ragnar', text: rag.answer }) : null;
     const pic = mems.find((x) => driveId(x.link)), picCard = pic ? visual(drawView({ kind: 'photo', title: String(pic.when || '').slice(0, 10), link: pic.link, note: clipT(pic.text, 140) })) : null;
+    trail(rag ? 'answer received' : 'no answer from Ragnar');
     // Ragnar's pick: a view on offer, or a memory's photo
     let pick = null;
     if (rag && rag.show) { const ph = /^photo\s+(\S+)/.exec(rag.show), m = ph && mems.find((x) => x.id === ph[1]);
@@ -1157,7 +1161,7 @@
     if (!SR && $('slate-more')) $('slate-more').hidden = false;
     let rec = null, heard = '', ceiling = null, quietT = null;
     const idle = () => { rec = null; clearTimeout(ceiling); clearTimeout(quietT); b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Talk to Ragnar'); gnome(''); };
-    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; if (text) slateInput(text, true).catch(() => gnome('')); };
+    const finish = (r) => { if (rec !== r) return; idle(); const text = heard; heard = ''; trail(text ? 'heard ' + text.length + ' chars' : 'heard nothing'); if (text) slateInput(text, true).catch((e) => { gnome(''); trail('send failed ' + String(e && e.message || '').slice(0, 40)); }); else out.textContent = ''; };
     const end = (r) => { finish(r); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
     b.addEventListener('click', () => {
       if (rec) { end(rec); return; }
@@ -1167,9 +1171,9 @@
       const r = new SR(); rec = r; heard = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
       r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim();
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
-      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); if (heard) end(r); else idle(); };
+      r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); if (heard) end(r); else idle(); };
       r.onend = () => { if (rec === r) end(r); };
-      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
+      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('mic on'); ceiling = setTimeout(() => end(r), 15000); } catch (err) { trail('mic start failed ' + (err && err.name || '')); out.textContent = 'The microphone didn’t start. Tap again.'; idle(); }
     });
     slateListen = () => { if (!rec && SR) b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
   })();
