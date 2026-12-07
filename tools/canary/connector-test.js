@@ -442,6 +442,14 @@ if (/function tell_\(/.test(src)) { // B-095 step 1 (D-050): a device key that m
     ok('tell: "running low on oat milks" marks it Low (plural and running low understood)', b2.ok && st() === 'Low' && /low/.test(b2.said || ''), JSON.stringify(b2) + ' ' + st());
     const c = tell(TELL, { text: 'out of oat milk and eggs' }), d = tell(TELL, { text: 'we are out of saffron' });
     ok('tell: two items, or an item the Pantry lacks, go on the list as before and touch no Pantry row', JSON.stringify(c) === '{"ok":true}' && JSON.stringify(d) === '{"ok":true}' && st() === 'Low' && P.Tasks.v.length === nT + 2, JSON.stringify([c, d]));
+    if (/todoForNow_/.test(src)) { // B-095 step 3b: the app's box (typed or Talk) goes through the same recognizer
+      const appM = E.member_({ parameter: { k: APP } }), nA = P.Tasks.v.length, hA = H.Admin.v.length;
+      const w1 = E.write_(appM, { action: 'todo', text: 'we are out of oat milk' });
+      ok('app box: "we are out of oat milk" marks the Pantry row Out and answers "ok said: <sentence>", adding no to-do', w1 === 'ok said: Oat milk is marked out on the Pantry.' && st() === 'Out' && P.Tasks.v.length === nA && H.Admin.v.length === hA, w1 + ' ' + st());
+      const w2 = E.write_(appM, { action: 'todo', text: 'out of oat milk', now: true }), w3 = E.write_(appM, { action: 'todo', text: 'out of saffron' });
+      ok('app box: a to-do for today stays a to-do whatever its words, and an item the Pantry lacks is added as before', /^ok /.test(w2) && !/said/.test(w2) && /^ok /.test(w3) && !/said/.test(w3) && P.Tasks.v.length + H.Admin.v.length === nA + hA + 2, w2 + ' | ' + w3);
+      P.Tasks.v.length = nA; H.Admin.v.length = hA;
+    }
     H.Pantry.v.find((x) => x[2] === 'P-oat-milk')[1] = was; P.Tasks.v.length = nT;
   }
 }

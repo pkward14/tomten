@@ -1261,6 +1261,7 @@
   document.querySelectorAll('#today-seg button').forEach((b) => b.addEventListener('click', () => { focusPick = b.dataset.focus; focusPickedAt = Date.now(); if (data) renderToday(); }));
   setInterval(() => { if (data && document.visibilityState === 'visible' && !householdOnly()) renderToday(); }, 60000);
   $('refresh').addEventListener('click', () => load(true));
+  let talked = false; // the box's words came by Talk (B-095 step 4: the answer is then spoken)
   $('add-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const inp = $('add-text'), text = inp.value.trim(); if (!text) return;
@@ -1271,8 +1272,14 @@
     // B-093: the box clears at once so the next thing can be typed; the capture goes in the background, and if the
     // engine refuses it the words come back into the box (or the banner, if something new was typed) with one plain line.
     inp.value = ''; $('add-now').checked = false; $('add-private').checked = false; inp.focus();
+    // B-095 step 3b/4: words the engine recognised as one Pantry item out or low come back as 'ok said: <sentence>';
+    // the sentence shows in the banner, and is spoken aloud when the words came by Talk.
+    const spoken = talked; talked = false;
     post({ action: 'todo', text, now, private: priv, due: now ? todayIso() : '' })
-      .then(() => load(true))
+      .then((t) => { const m = /^ok said: (.+)$/.exec(String(t || ''));
+        if (m && spoken && window.speechSynthesis && window.SpeechSynthesisUtterance) { try { speechSynthesis.speak(new SpeechSynthesisUtterance(m[1])); } catch (_) {} }
+        if (m) alertBanner(m[1]); // shown now, and again after the refresh (a good read clears the banner)
+        Promise.resolve(load(true)).then(() => { if (m) alertBanner(m[1]); }); })
       .catch((e) => { const why = String(e.message || e).replace(/^refused:\s*/, '');
         if (!inp.value.trim()) { inp.value = text; alertBanner('That didn’t save, so it is back in the box: ' + why); }
         else alertBanner('That didn’t save: “' + clip(text, 60) + '” (' + why + ')'); });
@@ -1292,7 +1299,7 @@
       if (rec) { end(rec); return; }
       const inp = $('add-text'), base = inp.value.trim(), r = new SR(); rec = r;
       r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
-      r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; inp.value = (base ? base + ' ' : '') + t.trim(); };
+      r.onresult = (e) => { if (rec !== r) return; talked = true; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; inp.value = (base ? base + ' ' : '') + t.trim(); };
       r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); done(); };
       r.onend = () => { if (rec === r) done(); };
       try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { done(); }

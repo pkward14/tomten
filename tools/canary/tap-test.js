@@ -4,7 +4,11 @@
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs'), http = require('http');
 const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
+<<<<<<< Updated upstream
 const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })(); // local date: the UTC one is tomorrow after 4 PM Pacific
+=======
+const today = ((d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date()); // local date, as the browser sees it (the UTC date failed every evening in Pacific time)
+>>>>>>> Stashed changes
 const todo = (Item, ID) => ({ Item, Category: 'To-do', For: 'Alex', Due: today, Status: 'Needs action', 'Next step': 'x', ID, Visibility: 'Household', 'Who does it': 'You' });
 const sample = { at: today + 'T10:00:00', today, me: { who: 'Alex', code: 'AB', scope: 'all', label: 'Alex phone' },
   admin: [todo('Book the plumber', 'H-plumber'), todo('Return the drill', 'H-drill')], projects: [], meals: [], pantry: [{ Item: 'Milk', Quantity: '1', Unit: 'gal', Status: 'Low' }, { Item: 'Oats', Quantity: '1', Unit: 'bag', Status: 'Low' }], balances: [], schedule: [],
@@ -161,6 +165,23 @@ const speeds = []; // B-092: what the app said about its own speed
     const val = await p4.$eval('#add-text', (x) => x.value), lab = await p4.$eval('#add-mic', (x) => x.textContent);
     ok('B-095: Talk shows where the device can hear, puts the words in the box and sends nothing by itself', shown && val === 'buy stamps' && lab === 'Talk' && sent.indexOf('todo') === -1, [shown, val, lab, sent].join(' | '));
     await c4.close();
+  }
+  { // B-095 step 3b/4: words the engine recognised come back 'ok said: ...'; the banner shows it, and Talk words are spoken
+    const c7 = await b.newContext({ viewport: { width: 390, height: 844 } });
+    await c7.addInitScript(() => { window.__spoken = []; window.SpeechSynthesisUtterance = function (t) { this.text = t; }; Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u) => window.__spoken.push(u.text) } });
+      window.webkitSpeechRecognition = function () { const r = this; r.start = () => setTimeout(() => { r.onresult({ results: [[{ transcript: "we're out of milk" }]] }); setTimeout(() => r.onend(), 50); }, 50); r.stop = () => r.onend(); }; window.SpeechRecognition = window.webkitSpeechRecognition; });
+    await c7.route('https://backend.example/**', (rt) => { const q = rt.request(); if (q.method() !== 'POST') return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(sample) });
+      const bd = JSON.parse(q.postData() || '{}'); return rt.fulfill({ body: bd.action === 'todo' && /out of milk/.test(bd.text) ? 'ok said: Milk is marked out on the Pantry.' : 'ok H-new' }); });
+    await c7.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p7 = await c7.newPage();
+    await p7.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p7.waitForTimeout(1200); await p7.evaluate(() => { const t = document.querySelector('#tabs button[data-go="today"]'); if (t) t.click(); }); await p7.waitForTimeout(200);
+    await p7.click('#add-mic'); await p7.waitForTimeout(400); await p7.press('#add-text', 'Enter'); await p7.waitForTimeout(600);
+    const ban = await p7.$eval('#banner', (x) => (x.hidden ? '' : x.textContent)), said = await p7.evaluate(() => window.__spoken.slice());
+    await p7.fill('#add-text', 'buy stamps'); await p7.press('#add-text', 'Enter'); await p7.waitForTimeout(600);
+    const said2 = await p7.evaluate(() => window.__spoken.length);
+    ok('B-095 3b/4: a recognised Pantry line shows its sentence and, said by Talk, is spoken; typed words are not spoken', ban === 'Milk is marked out on the Pantry.' && said.length === 1 && said[0] === ban && said2 === 1, [ban, JSON.stringify(said), said2].join(' | '));
+    await c7.close();
   }
   { // B-095 fix: a recognizer whose stop() never fires onend (iOS Home Screen app) must not freeze the button
     const c6 = await b.newContext({ viewport: { width: 390, height: 844 } });
