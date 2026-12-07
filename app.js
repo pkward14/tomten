@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '109'; // bump with version.txt on every release
+  const BUILD = '110'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -932,11 +932,11 @@
       u.addEventListener('error', (e) => { const why = e && e.error || ''; gnome(''); trail('voice error ' + why + (again ? ' (second try)' : ''));
         // build 107 on the iPhone: the mic coming back on cut Ragnar off ('canceled') before a word was heard. Say it once more, with no mic.
         if (!again && /cancel|interrupt/.test(why)) setTimeout(() => speak(s, null, true), 600); else document.body.classList.add('slate-words'); });
-      if (ragnarVoice) u.voice = ragnarVoice; u.rate = 0.94; u.pitch = ragnarVoice && /grandpa/i.test(ragnarVoice.name) ? 1 : 0.8;
+      if (ragnarVoice) u.voice = ragnarVoice; u.rate = 1.08; u.pitch = 1; // PK 22:55: 'extremely slow'. The phone's own voice at its natural pitch, a little brisk, until he has a real one
       // iOS keeps the sound in 'record' mode after the mic (quiet, through the earpiece, or not at all: PK 22:45, build 108,
       // 'spoke' with nothing heard). Put it back on the speaker before he talks. Until PK has heard him, his words show too.
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
-      if (TOUCH) document.body.classList.add('slate-words');
+      document.body.classList.add('slate-words'); // PK 22:53: 'I still need to see text of his answers', on every device, heard or not
       speechSynthesis.speak(u);
       setTimeout(() => { if (!started) { document.body.classList.add('slate-words'); gnome(''); trail('silent, voices ' + (speechSynthesis.getVoices() || []).length + ', unlocked ' + voiceUnlocked); } }, 1500);
     } catch (_) { document.body.classList.add('slate-words'); if (then) then(); }
