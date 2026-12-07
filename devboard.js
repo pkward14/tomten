@@ -545,5 +545,13 @@
     draw();
   }
 
-  window.TomtenDev = { render, model };
+  // B-096 (blank slate): the two numbers the home view says in words, from the same model the board draws.
+  function glance(input) {
+    const M = model(input), P = launchPace(M, () => true);
+    const effRows = (input.health || []).filter((h) => h.Indicator === 'I20 Token efficiency' && h.Value !== '' && !isNaN(Number(h.Value))).sort((x, y) => String(x.Date).localeCompare(String(y.Date)));
+    const effL = (input.lists || []).find((r) => r.List === 'Indicator' && r.Value === 'I20 Token efficiency');
+    const effT = effL && String(effL.Target || '').match(/\d+/) ? Number(String(effL.Target).match(/\d+/)[0]) : 80;
+    return { rate: P.rate, inflow: P.inflow, net: P.net, pct: P.pct, open: P.open, ready: P.ready, eff: effRows.length ? Math.round(Number(effRows[effRows.length - 1].Value)) : null, effT };
+  }
+  window.TomtenDev = { render, model, glance };
 })();

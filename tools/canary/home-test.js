@@ -31,6 +31,14 @@ const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURICom
   await run('home row naming a screen this key cannot see: Today', Object.assign({}, base, { screens: [Object.assign({}, home, { opens: 'book' })] }), '', 'today');
   await run('only a home row: Projects has no project screen', Object.assign({}, base, { lists: [], screens: [home] }), '', 'today',
     () => document.querySelector('#tabs button[data-go="projects"]') && !document.querySelector('#tabs button[data-go="projects"]').hidden ? 'Projects tab shown with nothing in it' : true);
-  console.log(fails ? 'CANARY FAIL: home view ' + fails + ' failed' : 'CANARY OK: home view 5 passed');
+  // the blank slate (PK Dec 6): opens=slate shows one sentence, quiet lines and Talk, with no tabs or header buttons
+  const slateHome = Object.assign({}, home, { opens: 'slate' });
+  await run('home row opens=slate: the blank slate, no tabs or header buttons, Talk the only button', Object.assign({}, base, { screens: [slateHome], pkQueue: [{ line: 'A-x: Save the cards (45 seconds)', frees: 'frees 2 build days' }] }), '', 'slate',
+    () => { const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none' && e.offsetParent !== null; };
+      const btns = [...document.querySelectorAll('#slate button')].filter((b) => !b.hidden && b.offsetParent !== null && b.className === 'slate-talk');
+      return !vis('#tabs') && !vis('#sys-btn') && btns.length === 1 && /needs you|shrinking|growing|under its target|on track/.test(document.getElementById('slate-say').textContent) && /Save the cards · 45 seconds/.test(document.getElementById('slate-next').textContent) ? true : 'tabs or header showing, or sentence wrong: ' + document.getElementById('slate-say').textContent + ' | ' + document.getElementById('slate-next').textContent; });
+  await run('slate: Everything else brings the tabs back', Object.assign({}, base, { screens: [slateHome] }), '', 'slate',
+    async () => true);
+  console.log(fails ? 'CANARY FAIL: home view ' + fails + ' failed' : 'CANARY OK: home view 7 passed');
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();

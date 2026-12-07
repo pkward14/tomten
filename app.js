@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 60 * 1000;
-  const BUILD = '90'; // bump with version.txt on every release
+  const BUILD = '91'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -193,7 +193,7 @@
   }
 
   // ---------- screens ----------
-  const SCREENS = ['today', 'home', 'money', 'body', 'book', 'business', 'dev', 'pscreen', 'system'];
+  const SCREENS = ['slate', 'today', 'home', 'money', 'body', 'book', 'business', 'dev', 'pscreen', 'system'];
   const PROJ = ['book', 'business', 'dev', 'pscreen'];
   // B-096 part 1 (D-072): the view the app opens to is a System Screens row (Shape 'home', Shows {"opens": "<screen>"}),
   // not code. A 'home' row is never a project screen. It applies once per open, only while no screen was asked for
@@ -218,6 +218,7 @@
     if (push) history.replaceState(null, '', '#' + name);
     window.scrollTo(0, 0);
     shown = name; tellView(name);
+    document.body.classList.toggle('blank', name === 'slate');
   }
   function showSetup(note) { if (note) $('setup-note').textContent = note; if (HOSTED) { $('setup-form').hidden = true; if (!note) $('setup-note').textContent = 'No key in this link. Ask Claude for a new one.'; } document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== 'setup'; }); $('tabs').hidden = true; $('sys-btn').hidden = true; $('fresh').textContent = 'not connected'; }
 
@@ -244,6 +245,7 @@
     if (name === 'book') return !!(data.book || []).length;
     // Elevated projects (D-048): shown only when the engine sends a screen for one
     if (name === 'pscreen') return !!projScreens().length;
+    if (name === 'slate') return !householdOnly(); // the blank-slate home (B-096); a household key keeps Home
     if (name === 'business') return 'bizOwners' in data || !!((data.bizWeekly || []).length || (data.bizSales || []).length || (data.bizInvoices || []).length);
     return true;
   };
@@ -272,7 +274,7 @@
     if (hh && !['home', 'money'].includes((location.hash || '').slice(1))) go('home', true);
     if (!homeDone) { homeDone = true; const hv = !hh && !SCREENS.includes((location.hash || '').slice(1)) ? homeView() : ''; if (hv && shown !== hv) go(hv, false); }
     renderName();
-    if (!hh) { renderToday(); renderBody(); renderBook(); renderBusiness(); renderDev(); renderScreens(); renderSystem(); }
+    if (!hh) { renderSlate(); renderToday(); renderBody(); renderBook(); renderBusiness(); renderDev(); renderScreens(); renderSystem(); }
     renderHome(); renderMoney();
   }
 
@@ -806,6 +808,51 @@
     fill('book-lists', ORDER.map((l) => { const c = open.filter((r) => r.list === l).length; return el('li', null, el('span', { class: 'grow', text: l }), el('span', { class: 'pill' + (c ? ' warn' : ' ok'), text: c ? c + ' open' : 'clear' })); }));
   }
 
+
+  // ---------- The blank slate (B-096, D-072; PK Dec 6: 'blank slate', Talk the one button) ----------
+  // One sentence that changes with what matters most now, in this order: the list growing faster than it closes, token
+  // efficiency below its target, the one thing only PK can do (the PK queue's first line), else that all is on track.
+  // Under it, pace and efficiency as two quiet lines (the one off target tinted), each opening the dev board. Talk
+  // listens; what it heard shows under the lines and goes on the private list as a capture when Talk is tapped again.
+  function renderSlate() {
+    const G = window.TomtenDev && (data.backlog || []).length ? window.TomtenDev.glance({ backlog: data.backlog || [], releases: data.releases || [], tasks: data.admin || [], health: data.health || [], lists: data.lists || [], today: todayIso() }) : null;
+    const r1 = (x) => String(Math.round(x * 10) / 10).replace(/\.0$/, '');
+    const q0 = (data.pkQueue || [])[0], q0t = q0 && String(q0.line || '').replace(/^[A-Za-z]+-[\w-]+:\s*/, '').replace(/\s*\(time not given[^)]*\)/, '').trim();
+    const growing = G && G.net <= 0 && G.inflow > 0, effLow = G && G.eff != null && G.eff < G.effT;
+    // short on purpose: the sentence names the one thing that matters; the quiet lines under it carry the numbers
+    const tidy = (x) => String(x || '').replace(/\s*\(([^)]*)\)\s*/g, ' · $1 ').replace(/\s+/g, ' ').replace(/[ ·.]+$/, '').trim();
+    let say = q0t ? 'One thing needs you.' : 'All on track. Nothing needs you.';
+    if (growing) say = G.net < 0 ? 'The list is growing faster than it closes.' : 'The list isn’t shrinking yet.';
+    else if (effLow) say = 'Efficiency is under its target.';
+    $('slate-next').hidden = !q0t; if (q0t) $('slate-next').replaceChildren('Yours next: ', el('b', { text: tidy(q0t) }), q0.frees ? ' · ' + tidy(q0.frees) : '');
+    $('slate-say').textContent = say;
+    const line = (id, off, ...kids) => { const b = $(id); b.hidden = false; b.classList.toggle('off', !!off); b.replaceChildren(...kids); };
+    if (G) {
+      line('slate-pace', growing, 'Pace ', el('b', { text: r1(G.rate) + ' closed' }), ' · ' + r1(G.inflow) + ' added a day · ' + G.pct + '% of launch done');
+      if (G.eff != null) line('slate-eff', effLow, 'Efficiency ', el('b', { text: String(G.eff) }), ' · target ' + G.effT); else $('slate-eff').hidden = true;
+    } else { $('slate-pace').hidden = true; $('slate-eff').hidden = true; }
+  }
+  ['slate-pace', 'slate-eff'].forEach((id) => { const b = $(id); if (b) b.addEventListener('click', () => go(has('dev') ? 'dev' : 'today', true)); });
+  if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
+  (() => { // Talk on the slate: tap to listen, tap to stop (reset at once, B-095 fix), tap again to send what was heard
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition, b = $('slate-talk'), out = $('slate-heard'); if (!b) return;
+    let rec = null, heard = '', ceiling = null;
+    const idle = () => { rec = null; clearTimeout(ceiling); b.setAttribute('aria-pressed', 'false'); b.textContent = heard ? 'Send' : 'Talk'; };
+    const end = (r) => { if (rec === r) idle(); try { r.stop(); } catch (_) {} setTimeout(() => { try { r.abort(); } catch (_) {} }, 800); };
+    const send = async () => { const text = heard; heard = ''; b.textContent = 'Talk'; out.textContent = 'Sending…';
+      try { await post({ action: 'todo', text, private: true }); out.textContent = 'Got it: ' + text; load(true); }
+      catch (e) { heard = text; b.textContent = 'Send'; out.textContent = 'That didn’t send: ' + String(e.message).replace(/^refused: /, ''); } };
+    b.addEventListener('click', () => {
+      if (rec) { end(rec); return; }
+      if (heard) { send(); return; }
+      if (!SR) { go('today', true); const t = $('add-text'); if (t) t.focus(); return; } // no speech here: the typed box
+      const r = new SR(); rec = r; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
+      r.onresult = (e) => { if (rec !== r) return; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; heard = t.trim(); out.hidden = !heard; out.textContent = heard; };
+      r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); idle(); };
+      r.onend = () => { if (rec === r) idle(); };
+      try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { idle(); }
+    });
+  })();
 
   // ---------- Elevated projects (D-048, B-085) ----------
   // A project made Active gets its own screen under Projects. Nothing here names a project: the engine sends

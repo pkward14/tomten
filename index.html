@@ -38,6 +38,20 @@
   <h1 class="sr-only" id="screen-title">tomten</h1>
   <p class="banner" id="banner" role="status" hidden></p>
 
+  <!-- SLATE (B-096, D-072): the blank-slate home. Nearly empty on purpose: one sentence that changes with what
+       matters most, two quiet numbers, and Talk. Opened when System Screens has a Shape 'home' row naming it. -->
+  <section class="screen slate" id="slate" data-title="Home" hidden>
+    <p class="slate-say" id="slate-say" aria-live="polite"></p>
+    <p class="slate-line slate-next" id="slate-next" hidden></p>
+    <button type="button" class="slate-line" id="slate-pace" hidden></button>
+    <button type="button" class="slate-line" id="slate-eff" hidden></button>
+    <p class="slate-heard" id="slate-heard" aria-live="polite" hidden></p>
+    <div class="slate-foot">
+      <button type="button" class="slate-talk" id="slate-talk" aria-pressed="false">Talk</button>
+      <button type="button" class="slate-more" id="slate-more">Everything else</button>
+    </div>
+  </section>
+
   <!-- TODAY -->
   <section class="screen" id="today" data-title="Today">
     <div class="dayhead">
