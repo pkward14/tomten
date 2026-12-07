@@ -182,7 +182,7 @@
     for (const t of tasks) {
       t.blocked = /^(waiting|booked)$/i.test(t.status.trim()) || (t.waiting.match(/\b(?:A|PK|H|B|K)-[\w-]+/g) || []).some((w) => openIds.has(w));
     }
-    return { today, launch, items, tasks, releases, bad };
+    return { today, launch, items, tasks, releases, bad, now: input.now && typeof input.now === 'object' && !input.now.error ? input.now : null };
   }
 
   function stageBar(list) {
@@ -244,8 +244,15 @@
     // Close ratio (D-105, B-106): every row closed (Done on) over every row added (Added on) in the last 7 days, Later
     // rows included, the same count as the System Now tab's Close ratio block (T54:U58). Target 1.3.
     const from7 = addDays(M.today, -6), A = M.items.filter(scope);
-    const closed7 = A.filter((i) => i.done && i.done >= from7).length, added7 = A.filter((i) => i.added && i.added >= from7).length;
-    const ratio = added7 ? closed7 / added7 : null;
+    let closed7 = A.filter((i) => i.done && i.done >= from7).length, added7 = A.filter((i) => i.added && i.added >= from7).length;
+    let ratio = added7 ? closed7 / added7 : null;
+    // B-106 (Ragnar · Tester Dec 7): the board counted only Backlog and any Done on, so it read 0.57 where the Now tab
+    // read 0.56. When the engine sends Now's own measures (package p80) and the board shows every row, it quotes Now.
+    const N = M.now, nr = N ? parseFloat(N['Close ratio (7 days)']) : NaN;
+    if (!isNaN(nr) && L.length && scope({ stack: '__all__' })) {
+      ratio = nr; const nc = parseInt(N['Closed (last 7 days)'], 10), na = parseInt(N['Added (last 7 days)'], 10);
+      if (!isNaN(nc)) closed7 = nc; if (!isNaN(na)) added7 = na;
+    }
     return { days, rate, inflow, net, total, done, open, test, ready, ifStill, closed7, added7, ratio, pct: total ? Math.round(done / total * 100) : 0 };
   }
 

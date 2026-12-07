@@ -43,6 +43,13 @@ const ROOT = path.resolve(process.argv[2] || path.join(__dirname, '..', '..'));
     return document.getElementById('x').textContent;
   });
   ok('B-106: the Launch pace card gives the 7-day close ratio, Later rows counted as added (2 closed / 3 added = 0.67)', /Close ratio 0\.67 \(7 days: 2 closed, 3 added; target 1\.3\)/.test(cr), (cr.match(/Close ratio[^)]*\)/) || [''])[0]);
+  const crNow = await p.evaluate(() => {
+    const backlog = [{ 'Backlog ID': 'B-911', Idea: 'Closed this week', Status: 'Done', 'Added on': '2026-11-20', 'Done on': '2026-12-04' }, { 'Backlog ID': 'B-913', Idea: 'Added this week', Status: 'To build', 'Added on': '2026-12-03' }];
+    try { localStorage.setItem('tdv.view', 'all'); } catch (_) {}
+    TomtenDev.render(document.getElementById('x'), { backlog, releases: [], tasks: [], health: [], lists: [], usage: [], now: { 'Close ratio (7 days)': '0.56', 'Closed (last 7 days)': '133', 'Added (last 7 days)': '239' }, today: '2026-12-06' });
+    return document.getElementById('x').textContent;
+  });
+  ok('B-106: with the Now tab\'s measures sent (package p80), the card quotes Now exactly (0.56, 133 closed, 239 added)', /Close ratio 0\.56 \(7 days: 133 closed, 239 added; target 1\.3\)/.test(crNow), (crNow.match(/Close ratio[^)]*\)/) || [''])[0]);
   const ef = await p.evaluate(() => {
     const run = (vals) => { TomtenDev.render(document.getElementById('x'), { backlog: [], releases: [], tasks: [], lists: [], usage: null, today: '2026-12-06',
       health: vals.map((v, i) => ({ Date: '2026-12-0' + (i + 2), Indicator: 'I20 Token efficiency', Value: String(v) })) });
