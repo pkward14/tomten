@@ -289,6 +289,8 @@ body.blank #tabs, body.blank .top-btns { display: none !important; }
 .slate-show:empty { display: none; }
 .slate-lines { padding-bottom: 150px; }
 body.answering .slate-say { transition: opacity .2s; }
+.slate-hello { margin: 0 0 4px; color: var(--muted); font-size: 16px; min-height: 1.4em; }
+.slate-else { margin: 6px 0 0; color: var(--muted); font-size: 15px; }
 .v-card { all: unset; box-sizing: border-box; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; color: var(--fg); }
 .v-card.tap { cursor: pointer; }
 .v-card.tap:focus-visible, .v-photo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

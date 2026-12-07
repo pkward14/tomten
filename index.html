@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;600&display=swap">
 <script>try{var th=localStorage.getItem("tomten.theme");if(th==="light"||th==="dark")document.documentElement.dataset.theme=th;}catch(e){}</script>
-<link rel="stylesheet" href="style.css?v=44">
+<link rel="stylesheet" href="style.css?v=45">
 </head>
 <body>
 <div class="lock" id="lock" hidden>
@@ -42,9 +42,9 @@
        matters most, two quiet numbers, and Talk. Opened when System Screens has a Shape 'home' row naming it. -->
   <section class="screen slate" id="slate" data-title="Home" hidden>
     <div class="slate-show" id="slate-show"></div>
+    <p class="slate-hello" id="slate-hello"></p>
     <p class="slate-say" id="slate-say" aria-live="polite"></p>
     <div class="slate-lines" id="slate-lines" aria-live="polite"></div>
-    <p class="slate-heard" id="slate-heard" aria-live="polite" hidden></p>
     <div class="slate-foot">
       <button type="button" class="slate-talk" id="slate-talk" aria-pressed="false">Talk</button>
       <button type="button" class="slate-more" id="slate-more" hidden>Everything else</button>
@@ -260,6 +260,6 @@
   </nav>
 </div>
 <script src="devboard.js?v=11"></script>
-<script src="app.js?v=71"></script>
+<script src="app.js?v=72"></script>
 </body>
 </html>

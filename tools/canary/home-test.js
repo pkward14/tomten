@@ -31,21 +31,21 @@ const srv = http.createServer((q, r) => { const f = path.join(ROOT, decodeURICom
   await run('home row naming a screen this key cannot see: Today', Object.assign({}, base, { screens: [Object.assign({}, home, { opens: 'book' })] }), '', 'today');
   await run('only a home row: Projects has no project screen', Object.assign({}, base, { lists: [], screens: [home] }), '', 'today',
     () => document.querySelector('#tabs button[data-go="projects"]') && !document.querySelector('#tabs button[data-go="projects"]').hidden ? 'Projects tab shown with nothing in it' : true);
-  // the blank slate (PK Dec 6): opens=slate shows one sentence, quiet lines and Talk, with no tabs or header buttons
+  // the blank slate (PK Dec 6; build 95 like the glasses in The Hayward Fault): a greeting, 'What would you like to see?', the one thing that needs PK, Talk; no tabs or header buttons. The scored pool shows on 'what's up'.
   const slateHome = Object.assign({}, home, { opens: 'slate' });
   await run('home row opens=slate: the blank slate, no tabs or header buttons, Talk the only button', Object.assign({}, base, { screens: [slateHome], pkQueue: [{ line: 'A-x: Save the cards (45 seconds)', frees: 'frees 2 build days' }] }), '', 'slate',
     () => { const vis = (s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== 'none' && e.offsetParent !== null; };
       const btns = [...document.querySelectorAll('#slate button')].filter((b) => !b.hidden && b.offsetParent !== null && b.className === 'slate-talk');
-      return !vis('#tabs') && !vis('#sys-btn') && btns.length === 1 && /needs you|shrinking|growing|under its target|on track/.test(document.getElementById('slate-say').textContent) && /Save the cards · 45 seconds/.test(document.getElementById('slate-next').textContent) ? true : 'tabs or header showing, or sentence wrong: ' + document.getElementById('slate-say').textContent + ' | ' + document.getElementById('slate-next').textContent; });
+      return !vis('#tabs') && !vis('#sys-btn') && btns.length === 1 && /^What would you like to see\?$/.test(document.getElementById('slate-say').textContent) && /^Good (morning|afternoon|evening), Alex\.$/.test(document.getElementById('slate-hello').textContent) && /Save the cards · 45 seconds/.test(document.getElementById('slate-next').textContent) ? true : 'tabs or header showing, or sentence wrong: ' + document.getElementById('slate-say').textContent + ' | ' + document.getElementById('slate-next').textContent; });
   await run('slate: Everything else brings the tabs back', Object.assign({}, base, { screens: [slateHome] }), '', 'slate',
     async () => true);
   // step 2: the long-term memory's habits reorder what shows (efficiency tapped a lot around this hour outranks pace)
   const hr = new Date().getHours(), arr = (n) => { const a = new Array(24).fill(0); a[hr] = n; return a; };
   const bl = []; for (let i = 0; i < 20; i++) bl.push({ 'Backlog ID': 'K-' + (200 + i), Idea: 'x', Status: i < 12 ? 'Done' : 'To build', 'Added on': today, 'Done on': i < 12 ? today : '' });
   const habData = Object.assign({}, base, { backlog: bl, health: [{ Date: today, Indicator: 'I20 Token efficiency', Value: '85' }], lists: base.lists.concat([{ List: 'Indicator', Value: 'I20 Token efficiency', Target: '80' }]), screens: [slateHome] });
-  await run('slate: with no habits, pace comes before efficiency', habData, '', 'slate', () => { const t = [...document.querySelectorAll('#slate-lines .slate-line')].map((x) => x.textContent); return /^Pace/.test(t[0] || '') && /^Efficiency/.test(t[1] || '') ? true : t.join(' / '); });
+  await run('slate: with no habits, pace comes before efficiency', habData, '', 'slate', () => { window.TomtenSlate.input("what's up"); const t = [...document.querySelectorAll('#slate-lines .slate-line')].map((x) => x.textContent); return /^Pace/.test(t[0] || '') && /^Efficiency/.test(t[1] || '') ? true : t.join(' / '); });
   await run('slate: efficiency tapped often around this hour (memory) comes first', Object.assign({}, habData, { slateHabits: { taps: { efficiency: arr(5), pace: arr(0) }, asks: [{ text: 'the gift list', hours: arr(3), n: 3 }] } }), '', 'slate',
-    () => { const t = [...document.querySelectorAll('#slate-lines .slate-line')].map((x) => x.textContent); return /^Efficiency/.test(t[0] || '') && t.some((x) => /often ask for the gift list/.test(x)) ? true : t.join(' / '); });
+    () => { window.TomtenSlate.input("what's up"); const t = [...document.querySelectorAll('#slate-lines .slate-line')].map((x) => x.textContent); return /^Efficiency/.test(t[0] || '') && t.some((x) => /often ask for the gift list/.test(x)) ? true : t.join(' / '); });
   console.log(fails ? 'CANARY FAIL: home view ' + fails + ' failed' : 'CANARY OK: home view 9 passed');
   await b.close(); srv.close(); process.exit(fails ? 1 : 0);
 })();
