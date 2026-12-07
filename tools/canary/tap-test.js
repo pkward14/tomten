@@ -207,6 +207,23 @@ const speeds = []; // B-092: what the app said about its own speed
     ok('B-092: a reload onto a new build sends no open row, only the read', sp.indexOf('open') === -1 && sp.indexOf('read') !== -1, sp.join(','));
     await c5.close();
   }
+  { // B-091 1d: a quiet read every 15 s; no redraw when nothing changed; a change shows without a tap
+    const c7 = await b.newContext({ viewport: { width: 390, height: 844 } }); let gets = 0;
+    const d7 = JSON.parse(JSON.stringify(sample)); d7.admin = [todo('Water the plants', 'H-plants')];
+    await c7.route('https://backend.example/**', async (rt) => { const q = rt.request(); if (q.method() === 'POST') return rt.fulfill({ body: 'ok' }); gets++; d7.at = today + 'T10:00:' + String(gets).padStart(2, '0'); return rt.fulfill({ contentType: 'application/json', body: JSON.stringify(d7) }); });
+    await c7.route('https://fonts.googleapis.com/**', (rt) => rt.fulfill({ contentType: 'text/css', body: '' }));
+    const p7 = await c7.newPage();
+    await p7.goto('http://localhost:8766/#u=' + encodeURIComponent('https://backend.example/exec') + '&k=abcdef0123456789');
+    await p7.waitForTimeout(1500);
+    await p7.evaluate(() => { const t = document.querySelector('button.tick[aria-label="Done: Water the plants"]'); if (t) t.dataset.mark = 'kept'; });
+    const g0 = gets; await p7.waitForTimeout(16000);
+    const kept = await p7.evaluate(() => !!document.querySelector('button.tick[data-mark="kept"]'));
+    ok('B-091 1d: the open app reads again within 15 s and, with only the stamp changed, does not redraw', gets > g0 && kept, 'gets ' + g0 + '->' + gets + ', kept ' + kept);
+    d7.admin.push(todo('Call the vet', 'H-vet')); await p7.waitForTimeout(16000);
+    const shown = await p7.$$eval('button.tick', (bs) => bs.some((x) => x.getAttribute('aria-label') === 'Done: Call the vet' && x.offsetParent !== null));
+    ok('B-091 1d: a to-do written elsewhere shows within 15 s without a tap', shown, 'gets ' + gets);
+    await c7.close();
+  }
   await b.close(); srv.close();
   console.log((fail ? 'CANARY FAIL: ' : 'CANARY OK: ') + 'taps ' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);
