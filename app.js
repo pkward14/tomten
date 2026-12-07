@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '118'; // bump with version.txt on every release
+  const BUILD = '119'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -943,7 +943,8 @@
     let t = ''; b.forEach((c) => { t += String.fromCharCode(c); }); return 'data:audio/wav;base64,' + btoa(t); })();
   let audioUnlocked = false, audioBusy = false;
   const unlockAudio = () => { if (audioUnlocked || audioBusy || !ragAudio || slateQuiet()) return; try { ragAudio.src = SILENCE; const pr = ragAudio.play(); if (pr && pr.then) pr.then(() => { audioUnlocked = true; }).catch(() => {}); else audioUnlocked = true; } catch (_) {} };
-  const stopVoice = () => { try { if (ragAudio && audioBusy) { ragAudio.pause(); audioBusy = false; } } catch (_) {} };
+  let voiceStopped = 0; const voiceRetried = new Set();
+  const stopVoice = () => { try { if (ragAudio && audioBusy) { voiceStopped = Date.now(); voiceQ.list = []; voiceQ.then = null; ragAudio.pause(); audioBusy = false; } } catch (_) {} };
   const playVoice = (b64, s, then) => {
     if (!b64 || !ragAudio || slateQuiet()) { speak(s, then); return; }
     let done = false; const fall = (why) => { if (done) return; done = true; audioBusy = false; trail('his voice failed: ' + why); speak(s, then); };
@@ -970,7 +971,13 @@
       try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
       ragAudio.onended = voiceQNext; ragAudio.onerror = () => { voiceQ.failed = true; voiceQNext(); };
       ragAudio.src = 'data:audio/mpeg;base64,' + b; const pr = ragAudio.play();
-      if (pr && pr.catch) pr.catch((e) => { voiceQ.failed = true; trail('his voice failed: ' + String(e && e.name || 'refused')); voiceQ.list = []; voiceQNext(); });
+      // PK Dec 7 10:42-10:44 ('cuts off'; trail 'his voice failed: AbortError'): a play interrupted by the next load or a
+      // pause dropped his whole voice and the phone's own voice took over mid-answer. Interrupted on purpose (PK tapped): stay
+      // quiet. Interrupted by anything else: try the same sentence once more before giving up.
+      if (pr && pr.catch) pr.catch((e) => { const why = String(e && e.name || 'refused');
+        if (why === 'AbortError' && Date.now() - voiceStopped < 1500) { voiceQ.list = []; voiceQ.playing = false; return; }
+        if (why === 'AbortError' && !voiceRetried.has(b)) { voiceRetried.add(b); trail('his voice was interrupted, once more'); setTimeout(() => { voiceQ.list.unshift(b); voiceQ.playing = false; voiceQNext(); }, 150); return; }
+        voiceQ.failed = true; trail('his voice failed: ' + why); voiceQ.list = []; voiceQNext(); });
     } catch (_) { voiceQ.failed = true; voiceQ.list = []; voiceQNext(); }
   };
   const voiceQAdd = (b64) => { if (!ragAudio || slateQuiet() || voiceQ.failed) return; voiceQ.list.push(b64); voiceQ.any = true; if (!voiceQ.playing) voiceQNext(); };
