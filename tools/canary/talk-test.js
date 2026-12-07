@@ -45,11 +45,11 @@ const ok = (name, cond, info) => { if (cond) pass++; else fail++; console.log((c
   await g.evaluate((e) => e.click()); // stop the listen above
   const made1 = await p.evaluate(() => window.__sr.made);
   await g.dispatchEvent('pointerdown'); await p.clock.runFor(700); await g.dispatchEvent('pointerup'); await g.evaluate((e) => e.click());
-  ok('tomten: holding it opens the type box and starts no recognizer', !(await p.locator('#slate-type').evaluate((e) => e.hidden)) && (await p.evaluate(() => window.__sr.made)) === made1, String(await p.evaluate(() => window.__sr.made)) + ' vs ' + made1);
-  await p.locator('#slate-type').evaluate((e) => { e.hidden = true; });
+  ok('tomten: holding it puts the cursor in the ask box and starts no recognizer', (await p.evaluate(() => document.activeElement && document.activeElement.id)) === 'ask-input' && (await p.evaluate(() => window.__sr.made)) === made1, String(await p.evaluate(() => window.__sr.made)) + ' vs ' + made1);
+  await p.locator('#ask-input').evaluate((e) => e.blur());
   // the mic refused: the box opens so PK can still ask
   await g.evaluate((e) => e.click()); await p.evaluate(() => window.__lastSR.onerror({ error: 'not-allowed' }));
-  ok('tomten: with the mic refused, the type box opens', !(await p.locator('#slate-type').evaluate((e) => e.hidden)));
+  ok('tomten: with the mic refused, the cursor goes to the ask box', (await p.evaluate(() => document.activeElement && document.activeElement.id)) === 'ask-input');
   // an engine error is not 'nothing': the slate says it cannot reach memory (the test engine answers a bare 'ok', which is no answer)
   await p.evaluate(() => window.TomtenSlate.input('what did we do last christmas'));
   await p.clock.runFor(500);

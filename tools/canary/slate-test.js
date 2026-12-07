@@ -66,10 +66,10 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
   { // Mac: any letter opens a box to type to Ragnar, Enter asks him, Esc closes it (PK Dec 6 22:09)
     const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
     await p.keyboard.press('h'); await p.waitForTimeout(100);
-    ok('mac: a letter opens the type box with it', await p.evaluate(() => { const b = document.getElementById('slate-type'); return !!b && !b.hidden && b.value === 'h' && document.activeElement === b; }));
+    ok('mac: a letter opens the type box with it', await p.evaluate(() => { const b = document.getElementById('ask-input'); return !!b && !!b.offsetParent && b.value === 'h' && document.activeElement === b; }));
     await p.keyboard.type('ow are you'); await p.keyboard.press('Enter'); await p.waitForTimeout(500);
     ok('mac: Enter asks Ragnar what was typed', posts.some((x) => x.action === 'ask' && /how are you/i.test(x.q || '')), JSON.stringify(posts.map((x) => x.action)));
-    await p.keyboard.press('Escape'); ok('mac: Esc closes the box', await p.evaluate(() => document.getElementById('slate-type').hidden));
+    await p.keyboard.press('x'); await p.keyboard.press('Escape'); ok('mac: Esc clears the box and lets go of it', await p.evaluate(() => { const b = document.getElementById('ask-input'); return b.value === '' && document.activeElement !== b; }));
     ok('mac: no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
   { // a real voice (PK Dec 6 22:55): the engine's MP3 is played on one audio element; the words show too
@@ -81,11 +81,23 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('voice: his words show as well', await p.evaluate(() => document.body.classList.contains('slate-words') && /Fine\. I am here\./.test(document.getElementById('slate-say').textContent)));
     ok('voice: no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
+  { // every screen (PK Dec 7 06:58): a box to type a question and a line saying the app is up to date
+    const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
+    await p.evaluate(() => { location.hash = '#today'; }); await p.waitForTimeout(100); await p.evaluate(() => document.querySelector('#tabs button[data-tab="today"], #tabs button') && null);
+    const names = await p.evaluate(() => [...document.querySelectorAll('.screen')].map((x) => x.id).filter((id) => !/^(setup|slate)$/.test(id)).slice(0, 4));
+    await p.evaluate(() => document.getElementById('slate-more') && (document.getElementById('slate-more').hidden = false, document.getElementById('slate-more').click())); await p.waitForTimeout(200);
+    const onOther = await p.evaluate(() => !document.body.classList.contains('blank'));
+    ok('ask box: shows on a screen that is not the home', onOther && await p.evaluate(() => { const b = document.getElementById('ask-input'); return !!b.offsetParent; }), JSON.stringify(names));
+    ok('up to date: every screen says which build and that it is current', /^Up to date · build \d+$/.test(await p.evaluate(() => document.getElementById('app-state').textContent)) && await p.evaluate(() => !!document.getElementById('app-state').offsetParent), await p.evaluate(() => document.getElementById('app-state').textContent));
+    await p.fill('#ask-input', 'what is on today'); await p.keyboard.press('Enter'); await p.waitForTimeout(500);
+    ok('ask box: sending from another screen asks Ragnar and goes to the tomten home', posts.some((x) => x.action === 'ask' && x.q === 'what is on today') && await p.evaluate(() => document.body.classList.contains('blank')), JSON.stringify(posts.map((x) => x.action)));
+    ok('ask box: no page errors', !errs.length, errs.join('; ')); await ctx.close();
+  }
   { // ask and tell: Talk is the only control; an answer takes over the whole slate (PK Dec 6 17:52)
     const { p, ctx, errs, posts } = await open(Object.assign({}, base, { slateHabits: mem }));
     const say = () => p.evaluate(() => document.getElementById('slate-say').textContent), body = () => p.evaluate(() => document.getElementById('slate-lines').textContent);
     const ask = async (t) => { await p.evaluate((x) => window.TomtenSlate.input(x), t); await p.waitForTimeout(500); };
-    ok('Talk is the only control: no text box, no Everything else while speech works', await p.evaluate(() => ![...document.querySelectorAll('#slate input, #slate form')].some((x) => x.offsetParent) && [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent).map((x) => x.className).join(',') === (window.webkitSpeechRecognition || window.SpeechRecognition ? 'slate-talk' : 'slate-talk,slate-more')));
+    ok('On the slate: the tomten, and the one ask box at the foot (PK Dec 7); no Everything else while speech works', await p.evaluate(() => ![...document.querySelectorAll('#slate input, #slate form')].some((x) => x.offsetParent) && !!document.getElementById('ask-input').offsetParent && [...document.querySelectorAll('#slate .slate-foot button')].filter((x) => x.offsetParent).map((x) => x.className).join(',') === (window.webkitSpeechRecognition || window.SpeechRecognition ? 'slate-talk' : 'slate-talk,slate-more')));
     await ask('what are we low on?');
     let a = await body(); const q = posts.find((x) => x.action === 'ask');
     ok('p41: Ragnar answers a pantry question in his words and chooses to show the low-or-out list', /Oat milk is gone/.test(await say()) && /Low or out/.test(a) && /Oat milk/.test(a) && !/Rice/.test(a) && !/Pace/.test(a), (await say()) + ' | ' + a);

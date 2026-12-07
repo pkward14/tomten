@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '112'; // bump with version.txt on every release
+  const BUILD = '113'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -11,9 +11,16 @@
     .withSuccessHandler(res)
     .withFailureHandler((e) => rej(e instanceof Error ? e : new Error(String((e && e.message) || e))))[fn](...args));
   // New release published? Reload onto it (a fresh URL skips any cached copy).
-  const checkVersion = () => HOSTED ? Promise.resolve() : fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then((r) => r.ok ? r.text() : BUILD)
-    .then((v) => { v = v.trim(); if (v && v !== BUILD && !sessionStorage.getItem('life.reloaded.' + v)) { try { sessionStorage.setItem('life.reloaded.' + v, '1'); } catch (_) {} location.replace(location.pathname + '?v=' + v + location.hash); } })
-    .catch(() => {});
+  // Build 113 (PK Dec 7 06:58: every screen needs 'an indication the app is up to date'): the line under the ask box says
+  // which build is running and whether it is the newest one published: Up to date, Updating, Update ready (tap), or Can't check.
+  let appStateWant = '';
+  const appState = (text, to) => { const n = document.getElementById('app-state'); if (!n) return; n.textContent = text; appStateWant = to || ''; n.classList.toggle('act', !!to); };
+  const loadBuild = (v) => location.replace(location.pathname + '?v=' + v + location.hash);
+  const checkVersion = () => HOSTED ? (appState('Build ' + BUILD), Promise.resolve()) : fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('no version'); return r.text(); })
+    .then((v) => { v = v.trim(); if (!v || v === BUILD) { appState('Up to date · build ' + BUILD); return; }
+      if (!sessionStorage.getItem('life.reloaded.' + v)) { appState('Updating to build ' + v + '…'); try { sessionStorage.setItem('life.reloaded.' + v, '1'); } catch (_) {} loadBuild(v); }
+      else appState('Update ready: tap to load build ' + v + ' (this is ' + BUILD + ')', v); })
+    .catch(() => { appState('Can’t check for updates · build ' + BUILD); });
   const $ = (id) => document.getElementById(id);
   const store = {
     get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } },
@@ -1190,6 +1197,19 @@
     slateReport(['home: glasses'].concat(P.q0t ? ['next'] : []).concat(swOn ? ['show: ' + String(sw.title).slice(0, 40)] : []));
   }
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
+  // Build 113 (PK Dec 7 06:58: every screen needs 'a text box to type in a question, it can't be just voice'): one ask
+  // box at the foot of every screen, with the build line under it. Sending from any screen goes to the tomten home,
+  // where Ragnar answers out loud and in words, the same path as talking.
+  (() => {
+    const input = el('input', { id: 'ask-input', type: 'text', class: 'ask-input', 'aria-label': 'Ask Ragnar', placeholder: 'Ask Ragnar…', autocomplete: 'off', enterkeyhint: 'send' });
+    const state = el('p', { id: 'app-state', class: 'app-state', role: 'status', text: 'Checking for updates… build ' + BUILD });
+    const form = el('form', { id: 'askbar', class: 'askbar', role: 'search', 'aria-label': 'Ask Ragnar' }, el('div', { class: 'ask-row' }, input, el('button', { type: 'submit', class: 'ask-send', 'aria-label': 'Send to Ragnar', text: '↑' })), state);
+    form.addEventListener('submit', (e) => { e.preventDefault(); const t = input.value.trim(); if (!t) return; input.value = ''; input.blur(); unlockVoice();
+      if (shown !== 'slate') go('slate', true); $('slate-hello').textContent = '“' + t + '”'; slateInput(t, false).catch(() => gnome('')); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { input.value = ''; input.blur(); } });
+    state.addEventListener('click', () => { if (appStateWant) loadBuild(appStateWant); });
+    document.querySelector('.app').append(form);
+  })();
   (() => { // The tomten is the one button: tap it to listen; it sends by itself 1.5 s after you stop talking (iOS in a
     // Home Screen app often never fires onend, so silence, not onend, ends a turn), or tap again to send at once.
     // A fresh recognizer each tap: iOS refuses to start one again once it has run (build 103 reused one and froze,
@@ -1199,11 +1219,7 @@
     let rec = null, heard = '', ceiling = null, quietT = null;
     // On a Mac (or any keyboard): Space talks, any letter opens a box to type to Ragnar, Enter sends, Esc closes.
     // A browser with no speech (Firefox) gets the box on tap. Same path as talking, so he answers out loud the same.
-    const box = el('input', { id: 'slate-type', type: 'text', class: 'slate-type', 'aria-label': 'Type to Ragnar', placeholder: 'Type to Ragnar, Enter to send', autocomplete: 'off', enterkeyhint: 'send', hidden: true });
-    b.parentNode.insertBefore(box, b.nextSibling);
-    const typeOpen = (c) => { box.hidden = false; box.value = c || ''; box.focus(); };
-    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') { box.hidden = true; box.value = ''; b.focus(); }
-      else if (e.key === 'Enter' && box.value.trim()) { const t = box.value.trim(); box.value = ''; unlockVoice(); out.textContent = '“' + t + '”'; trail('typed ' + t.length + ' chars'); slateInput(t, false).catch(() => gnome('')); } });
+    const box = $('ask-input'), typeOpen = (c) => { box.value = c || ''; box.focus(); }; // build 113: the one ask box, on every screen
     document.addEventListener('keydown', (e) => {
       if (!document.body.classList.contains('blank') || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
