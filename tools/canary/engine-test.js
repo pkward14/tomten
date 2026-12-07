@@ -60,7 +60,7 @@ const ctx = {
   HtmlService: {}
 };
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.__ = { workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, speedDaily_: typeof speedDaily_ === "function" ? speedDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
+vm.runInContext(src + '\n;this.__ = { readTouched_: typeof READ_TOUCHED_ === "object" ? READ_TOUCHED_ : null, readGenBump_: typeof readGenBump_ === "function" ? readGenBump_ : null, workbooksFn_: typeof workbooks_ === "function" ? workbooks_ : null, wbKeyFn_: typeof wbKey_ === "function" ? wbKey_ : null, write_, member_, safe_, KIT_APP_BUILD, STATEMENT, read_, makeTabs_, lifeRead, phoneLink: typeof phoneLink === "function" ? phoneLink : () => {}, nextDue_: typeof nextDue_ === "function" ? nextDue_ : null, sha_, bug_: typeof bug_ === "function" ? bug_ : null, drift: typeof drift === "function" ? drift : null, driftDaily_: typeof driftDaily_ === "function" ? driftDaily_ : null, sizes: typeof sizes === "function" ? sizes : null, sizesDaily_: typeof sizesDaily_ === "function" ? sizesDaily_ : null, speedDaily_: typeof speedDaily_ === "function" ? speedDaily_ : null, screens_: typeof screens_ === "function" ? screens_ : null, PKG_: typeof PKG_ === "function" ? PKG_ : null, upkeep: typeof upkeep === "function" ? upkeep : null };', ctx);
 const E = ctx.__;
 const pk = E.member_({ parameter: { k: 'aaaaaaaaaaaaaaaa' } }), sj = E.member_({ parameter: { k: 'bbbbbbbbbbbbbbbb' } });
 const res = [];
@@ -242,6 +242,35 @@ if (/READ_CACHE_SECONDS/.test(src)) {
   E.write_(pkm, { action: 'todo', text: 'Cache test to-do', private: true });
   const a3 = E.read_(pkm);
   ok('K-088 a write through the engine shows on the next read', JSON.stringify(a3.admin || []).indexOf('Cache test to-do') !== -1);
+  if (/function readGenCarry_/.test(src)) { // B-091 step 1a: a write carries the stored read forward, re-reading only the tabs it opened
+    const HP = books.HOUSEHOLD_ID_xxxxxxxxxxxx.Pantry, milk = HP.v[1][1], milkRow = HP.v[1].slice();
+    E.readGenBump_(); E.read_(pkm); // a full stored read
+    HP.v[1][1] = '9'; // a hand edit straight into a tab the next write does not open
+    const fresh = () => Object.keys(E.readTouched_).forEach((k) => delete E.readTouched_[k]); // each app tap is its own execution in Apps Script
+    fresh(); E.write_(pkm, { action: 'todo', text: 'Carry test to-do', private: true });
+    const c1 = E.read_(pkm), pm = (c1.pantry || []).filter((r) => r.Item === 'Milk')[0] || {};
+    const carry = JSON.parse(store.get('readcarry') || '[]');
+    ok('B-091 a write carries the stored read: the new to-do shows and an unopened tab is reused as stored', JSON.stringify(c1.admin || []).indexOf('Carry test to-do') !== -1 && pm.Quantity === milk && carry.length === 2 && carry[1].d.some((k) => /^Private\|/.test(k)) && !carry[1].d.some((k) => /Pantry/.test(k)), 'milk ' + pm.Quantity + ', hops ' + JSON.stringify(carry.map((h) => h.d.length)));
+    fresh(); E.write_(pkm, { action: 'pantry', item: 'Milk', to: 'low' });
+    const c2 = E.read_(pkm), pm2 = (c2.pantry || []).filter((r) => r.Item === 'Milk')[0] || {};
+    ok('B-091 a write that opens a tab re-reads it (and so picks up the hand edit too)', pm2.Status === 'Low' && pm2.Quantity === '9' && JSON.stringify(c2.admin || []).indexOf('Carry test to-do') !== -1, JSON.stringify(pm2));
+    HP.v[1][1] = '7'; E.readGenBump_();
+    const c3 = E.read_(pkm), pm3 = (c3.pantry || []).filter((r) => r.Item === 'Milk')[0] || {};
+    ok('B-091 the hard reset (warm-up) still gives a full read', pm3.Quantity === '7' && !store.get('readcarry'), JSON.stringify(pm3));
+    // a carried read whose full read is older than the stored read's life is not reused
+    const gen = store.get('readgen'), n = Number(store.get('read:' + gen + ':all:n'));
+    let js = ''; for (let i = 0; i < n; i++) js += store.get('read:' + gen + ':all:' + i);
+    const o = JSON.parse(js); o.base = Date.now() - 3600 * 1000; const s2 = JSON.stringify(o);
+    for (let i = 0; i < n; i++) store.delete('read:' + gen + ':all:' + i);
+    const parts = Math.ceil(s2.length / 30000); for (let i = 0; i < parts; i++) store.set('read:' + gen + ':all:' + i, s2.slice(i * 30000, (i + 1) * 30000)); store.set('read:' + gen + ':all:n', String(parts));
+    HP.v[1][1] = '5';
+    fresh(); E.write_(pkm, { action: 'todo', text: 'Old base to-do', private: true });
+    const c4 = E.read_(pkm), pm4 = (c4.pantry || []).filter((r) => r.Item === 'Milk')[0] || {};
+    ok('B-091 a stored read older than its life is never carried: the next read is full', pm4.Quantity === '5', JSON.stringify(pm4));
+    HP.v[1] = milkRow;
+    const T = books.PRIVATE_ID_xxxxxxxxxxxxxx.Tasks; T.v = T.v.filter((r) => ['Carry test to-do', 'Old base to-do'].indexOf(r[0]) === -1);
+    E.readGenBump_();
+  } else res.push(['SKIP', 'B-091 carried read (this engine does not have it yet)', '']);
   if (/READ_CLIP/.test(src)) { // K-023 row 2: Ragnar's per-scope stored read and 'send less', in the kit
     store.clear();
     const pk2 = Object.assign({}, pkm, { label: 'PK laptop', code: 'PK' });
