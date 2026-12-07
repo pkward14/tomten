@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '101'; // bump with version.txt on every release
+  const BUILD = '102'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -1029,7 +1029,7 @@
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text);
     let mems = [], rag = null;
     if (can.includes('ask')) {
-      try { const t = String(await post({ action: 'ask', q, shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
+      try { const t = String(await post({ action: 'ask', q, local: !!local, shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
     // p34: Ragnar read what came back and answers in his own words; the memories he used fold away under 'How I know'
