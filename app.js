@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '98'; // bump with version.txt on every release
+  const BUILD = '99'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -939,6 +939,7 @@
   // taking over the whole view, says it plainly, then asks if there's anything else and listens again; a follow-up
   // ('what about last year?', 'no, earlier') builds on the last question. 'Quiet' answers on screen only.
   let slateLast = '';
+  const slatePlaceNorm = (x) => String(x || '').toLowerCase().replace(/[’']s\b/g, '').replace(/\b(the|my|our|in|on|at|tv|telly|screen|display|monitor|tablet|ipad|mac|speaker)\b/g, ' ').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40); // same as the engine's pkPlace_
   const SLATE_FOLLOW = /^(and|also|what about|how about|more|earlier|later|before that|after that|then|no\b|not that|the one|show me more|older|newer|why)\b/i;
   const SLATE_UP = /^(what'?s up|anything( new)?|what'?s new|surprise me|catch me up|brief me|how are we doing|status|what matters( now)?|what needs me)\??[.!]?$/i;
   const slateQuiet = () => store.get('life.slateQuiet') === '1';
@@ -970,6 +971,9 @@
       catch (e) { slateMorph('That didn’t switch off: ' + String(e.message).replace(/^refused: /, ''), [], 8000, text); }
       return;
     }
+    // A device with the full app (PK's Mac, an iPad) can be a room's screen too: 'this is the office'
+    hm = /^this is (?:the |my )?(.+?)(?:\s+(?:screen|mac|ipad|tablet|display|tv))?[.!]?$/i.exec(text);
+    if (hm && !/^(it|that|all|wrong|right|good|great|fine)$/i.test(hm[1])) { store.set('life.place', hm[1]); slateMorph('This is the ' + hm[1] + ' now. What follows you here shows here.', [], 8000, text); say('Got it.'); return; }
     if (/^(follow me|stop following me|don'?t follow me)\b/i.test(text) && can.includes('here')) {
       const on = /^follow/i.test(text); await post({ action: 'here', follow: on }).catch(() => {});
       const sent = on ? 'I’ll follow you to whatever screen is in the room you’re in.' : 'I’ll stay on your phone.'; slateMorph(sent, [], 8000, text); say(sent); return; }
@@ -1084,7 +1088,11 @@
     $('slate-hello').textContent = 'Good ' + (h < 5 ? 'evening' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening') + (name ? ', ' + name : '') + '.';
     $('slate-say').textContent = 'What would you like to see?';
     // An assistant's view (show), on top until it ends
-    const sw = data.slateShow && !data.slateShow.echo && !data.slateShow.place && data.slateShow.view, swUntil = data.slateShow && Date.parse(data.slateShow.until), swOn = sw && (!swUntil || swUntil > Date.now());
+    // A view shows here when it was sent to no place and isn't this phone's own echo, or (K-104) this device has a place
+    // ('this is the office') and the view was sent to it, or follows PK and he's here
+    const myPlace = slatePlaceNorm(store.get('life.place') || ''), S0 = data.slateShow || null, hereP = data.here && data.here.place;
+    const forMe = S0 && (myPlace ? (S0.place ? S0.place === myPlace : (S0.follow && hereP === myPlace)) : (!S0.echo && !S0.place));
+    const sw = forMe && S0.view, swUntil = data.slateShow && Date.parse(data.slateShow.until), swOn = sw && (!swUntil || swUntil > Date.now());
     put('slate-show', swOn ? drawView(Object.assign({}, sw, { note: [sw.note, 'from ' + (data.slateShow.by || 'an assistant')].filter(Boolean).join(' · ') }), () => slateTap('show: ' + String(sw.title).slice(0, 40), '')) : null);
     // 'A screen shows only what needs a human' (Dec 5): the one thing that needs PK, as one quiet line
     let nb = null;

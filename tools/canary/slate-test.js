@@ -114,6 +114,14 @@ let pass = 0, fail = 0; const ok = (n, c, info) => { if (c) pass++; else fail++;
     ok('K-104: "stop following me"', posts.some((x) => x.action === 'here' && x.follow === false));
     ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
   }
+  { // K-104: the full app on a Mac or iPad can be a room's screen ('this is the office')
+    const S = { view: { kind: 'text', title: 'Flights to Miami', text: '$312' }, by: 'PK', until: new Date(Date.now() + 600000).toISOString(), follow: true, echo: true };
+    const { p, ctx, errs } = await open(Object.assign({}, base, { slateShow: S, here: { place: 'office' } }));
+    ok('K-104: without a place, a device never draws an answer that followed PK (the asking phone\'s echo)', await p.locator('#slate-show .v-card').count() === 0);
+    await p.evaluate(() => window.TomtenSlate.input('this is the office')); await p.evaluate(() => window.TomtenSlate.home());
+    ok('K-104: once "this is the office", a view following PK shows here when he is in the office', /Flights to Miami/.test(await p.evaluate(() => document.getElementById('slate-show').textContent)));
+    ok('no page errors', !errs.length, errs.join('; ')); await ctx.close();
+  }
   { // K-104: a screen in surface mode
     const ctx = await b.newContext({ viewport: { width: 1280, height: 720 }, colorScheme: 'dark' }), p = await ctx.newPage(), errs = [], hits = [];
     p.on('pageerror', (e) => errs.push(String(e)));
