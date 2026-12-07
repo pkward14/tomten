@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '113'; // bump with version.txt on every release
+  const BUILD = '114'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -957,6 +957,52 @@
       if (pr && pr.then) pr.then(() => trail('spoke in his own voice')).catch((e) => fall(String(e && e.name || 'refused')));
     } catch (e) { fall('threw'); }
   };
+  // B-112 (PK Dec 7 07:00: 'instant recall and inference and creation of the audio and/or visual answers'): Ragnar's
+  // answer streams from the ragnar-ask function. Words appear as they are written; each sentence's MP3 arrives on its own
+  // and plays in turn, so he starts talking after the first sentence. One queue on the same unlocked audio element.
+  const voiceQ = { list: [], playing: false, ended: false, any: false, failed: false, then: null };
+  const voiceQReset = () => { voiceQ.list = []; voiceQ.playing = false; voiceQ.ended = false; voiceQ.any = false; voiceQ.failed = false; voiceQ.then = null; };
+  const voiceQNext = () => {
+    const b = voiceQ.list.shift();
+    if (!b) { voiceQ.playing = false; if (voiceQ.ended && voiceQ.then) { const t = voiceQ.then; voiceQ.then = null; audioBusy = false; gnome(''); t(); } return; }
+    voiceQ.playing = true; audioBusy = true; gnome('speaking'); document.body.classList.add('slate-words');
+    try {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
+      ragAudio.onended = voiceQNext; ragAudio.onerror = () => { voiceQ.failed = true; voiceQNext(); };
+      ragAudio.src = 'data:audio/mpeg;base64,' + b; const pr = ragAudio.play();
+      if (pr && pr.catch) pr.catch((e) => { voiceQ.failed = true; trail('his voice failed: ' + String(e && e.name || 'refused')); voiceQ.list = []; voiceQNext(); });
+    } catch (_) { voiceQ.failed = true; voiceQ.list = []; voiceQNext(); }
+  };
+  const voiceQAdd = (b64) => { if (!ragAudio || slateQuiet() || voiceQ.failed) return; voiceQ.list.push(b64); voiceQ.any = true; if (!voiceQ.playing) voiceQNext(); };
+  // after the stream: play out what is queued, then listen again; no sound came (quiet, no key, a refused play): the phone's own voice
+  const voiceQFinish = (s, then) => {
+    voiceQ.ended = true;
+    if (!voiceQ.any || voiceQ.failed) { voiceQReset(); speak(s, then); return; }
+    if (voiceQ.playing) voiceQ.then = then || null; else { audioBusy = false; gnome(''); if (then) then(); }
+  };
+  let askWarmAt = 0;
+  const askWarm = () => { const u = data && data.askUrl; if (!u || HOSTED || Date.now() - askWarmAt < 240000) return; askWarmAt = Date.now();
+    fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: conn().key, warm: true }) }).catch(() => {}); };
+  // POST to ragnar-ask and read its Server-Sent Events. on(event, data) for memories, delta, reset, audio; resolves with 'done'.
+  async function askStream(body, on) {
+    const u = data && data.askUrl; if (!u || HOSTED) throw new Error('no stream');
+    const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ k: conn().key }, body)) });
+    if (!r.ok || !r.body) throw new Error('stream ' + r.status);
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', done = null;
+    for (;;) {
+      const { value, done: end } = await rd.read(); if (end) break;
+      buf += dec.decode(value, { stream: true }); let i;
+      while ((i = buf.indexOf('\n\n')) !== -1) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const ev = (/^event: (.+)$/m.exec(chunk) || [])[1], line = (/^data: (.*)$/m.exec(chunk) || [])[1]; if (!ev || line == null) continue;
+        let d = null; try { d = JSON.parse(line); } catch (_) { continue; }
+        if (ev === 'error') throw new Error(d && d.error || 'stream error');
+        if (ev === 'done') done = d; else on(ev, d);
+      }
+    }
+    if (!done) throw new Error('stream ended early');
+    return done;
+  }
   const unlockVoice = () => { unlockAudio(); if (voiceUnlocked || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) return; try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); voiceUnlocked = true; } catch (_) {} };
   const speak = (s, then, again) => {
     if (!s || slateQuiet() || !window.speechSynthesis || !window.SpeechSynthesisUtterance) { if (then) then(); return; }
@@ -1106,8 +1152,24 @@
     const tapLocal = local ? () => { slateTap(key, local.to); } : null, cards = () => (local && direct && local.kind !== 'text' ? [visual(drawView(local, tapLocal))] : []);
     slateMorph(local ? local.say : 'Looking…', cards(), 0, text); gnome('thinking');
     let mems = [], rag = null, askFailed = false;
-    if (can.includes('ask')) {
-      try { const t = String(await post({ action: 'ask', q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' })); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; askFailed = true; }
+    let streamed = false; // B-112: the answer came from ragnar-ask (its sound is already queued)
+    const askBody = { q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' };
+    if (can.includes('ask') && data.askUrl && !HOSTED) {
+      voiceQReset(); let words = '';
+      try {
+        const t0 = performance.now(); let first = 0;
+        const d = await askStream(askBody, (ev, x) => {
+          if (slateAnswerKey !== key) return;
+          if (ev === 'memories') mems = Array.isArray(x.list) ? x.list : [];
+          else if (ev === 'delta') { if (!first) { first = Math.round(performance.now() - t0); trail('first word ' + first + ' ms'); } words += x.t || ''; $('slate-say').textContent = words; document.body.classList.add('slate-words'); gnome('speaking'); }
+          else if (ev === 'reset') { words = ''; $('slate-say').textContent = 'Looking…'; }
+          else if (ev === 'audio' && x.b64) voiceQAdd(x.b64);
+        });
+        rag = d && d.say ? d : null; streamed = true;
+      } catch (e) { trail('stream failed: ' + String(e && e.message || e).slice(0, 40)); voiceQReset(); mems = []; rag = null; streamed = false; }
+    }
+    if (can.includes('ask') && !streamed) {
+      try { const t = String(await post(Object.assign({ action: 'ask' }, askBody))); const j = JSON.parse(t.replace(/^ok /, '')); mems = Array.isArray(j.memories) ? j.memories : []; rag = j.ragnar && j.ragnar.say ? j.ragnar : null; } catch (_) { mems = []; askFailed = true; }
     } else if (can.includes('view')) post({ action: 'view', view: 'slate', asked: q }).catch(() => {});
     if (slateAnswerKey !== key) return; // a newer ask took the screen
     // p34: Ragnar read what came back and answers in his own words; the memories he used fold away under 'How I know'
@@ -1128,7 +1190,9 @@
     // K-104: the answer goes to the screen in the room PK is in (follow), or to the one he named
     const fv = local && direct ? Object.assign({}, local) : rag && rag.show && offer[rag.show] ? Object.assign({}, offer[rag.show]) : rag ? { kind: 'text', title: 'Ragnar', text: rag.answer } : mv; if (fv) { delete fv.to; delete fv.say; }
     if (fv && can.includes('show') && can.includes('here')) post({ action: 'show', view: fv, say: sentence, minutes: 15, echo: true, place: place || undefined, follow: !place }).catch(() => {});
-    playVoice(rag && rag.audio, rag ? rag.say : local ? local.say : mv ? clipT(mems[0].text, 160) : sentence, listenAgain); // PK: 'I want to hear him respond'
+    const spokenLine = rag ? rag.say : local ? local.say : mv ? clipT(mems[0].text, 160) : sentence;
+    if (streamed) voiceQFinish(spokenLine, listenAgain); // B-112: his sentences are already playing in turn
+    else playVoice(rag && rag.audio, spokenLine, listenAgain); // PK: 'I want to hear him respond'
   }
   window.TomtenSlate = { input: (t) => slateInput(t, false), home: () => slateHome() }; // canary hook (slate-test)
 
@@ -1248,6 +1312,7 @@
         if (heard) out.textContent = '“' + heard + '”'; clearTimeout(quietT); quietT = setTimeout(() => end(r), e.results[e.results.length - 1].isFinal ? 400 : 1500); };
       r.onerror = (e) => { if (rec !== r) return; trail('mic error ' + (e.error || '')); if (/not-allowed|service-not-allowed/.test(e.error || '')) { alertBanner(/Macintosh/.test(navigator.userAgent) && !('ontouchend' in document) ? 'The microphone is off for tomten. Allow it for this site in your browser (the icon left of the address), or just type.' : 'The microphone is off for tomten. Allow it in Settings › Apps › Safari › Microphone.'); typeOpen(''); } if (heard) end(r); else idle(); };
       r.onend = () => { if (rec === r) end(r); };
+      askWarm(); // B-112: wake ragnar-ask while PK talks
       try { r.start(); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', 'Listening. Tap to send'); gnome('listening'); out.textContent = 'Listening…'; trail('mic on'); ceiling = setTimeout(() => end(r), 15000); } catch (err) { trail('mic start failed ' + (err && err.name || '')); out.textContent = 'The microphone didn’t start. Tap again.'; idle(); }
     });
     slateListen = () => { if (!rec && SR) b.click(); }; // after an answer Ragnar listens again; a browser that refuses without a tap waits for one
@@ -1701,6 +1766,7 @@
       r.onresult = (e) => { if (rec !== r) return; talked = true; let t = ''; for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript; inp.value = (base ? base + ' ' : '') + t.trim(); };
       r.onerror = (e) => { if (rec !== r) return; if (/not-allowed/.test(e.error || '')) alertBanner('The microphone is off for tomten. Allow it in your settings to talk.'); done(); };
       r.onend = () => { if (rec === r) done(); };
+      askWarm();
       try { r.start(); b.setAttribute('aria-pressed', 'true'); b.textContent = 'Listening… tap to stop'; ceiling = setTimeout(() => end(r), 15000); } catch (_) { done(); }
     });
   })();
