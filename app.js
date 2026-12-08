@@ -1350,6 +1350,10 @@
     b.addEventListener('click', () => {
       if (pressed) { pressed = false; return; } // the hold already opened the box
       if (ears) { ears.stop(); return; }
+      // B-215 (PK Dec 8: 'freeze when I use the mic a second time'): after an answer the mic reopens by itself. PK's tap to ask
+      // the next question then closed that open mic with nothing heard, so nothing was sent. A tap on a mic that opened by
+      // itself and has heard nothing starts a fresh turn of its own (a real tap, a fresh recognizer) instead of ending it.
+      if (rec && autoTurn && !heard) { const r0 = rec; autoTurn = false; idle(); try { r0.abort(); } catch (_) {} trail('tap on the self-opened mic: fresh turn'); setTimeout(() => b.click(), 250); return; }
       if (rec) { end(rec); return; }
       if (store.get('life.ears') === '1' && window.MediaRecorder && navigator.mediaDevices && data && data.askUrl && !HOSTED) { unlockVoice(); stopVoice(); earsListen(); return; }
       unlockVoice();
