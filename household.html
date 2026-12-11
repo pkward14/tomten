@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://*.supabase.co; img-src 'self'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Household</title>
+<style>
+  :root { --bg: #fafaf7; --fg: #1d1d1b; --muted: #6b6b66; --line: #e4e2dc; --panel: #fff; --warn: #a15c00; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #ecebe6; --muted: #9a9993; --line: #2e2d2a; --panel: #1f1f1d; --warn: #e0a24a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 -apple-system, system-ui, sans-serif; padding: env(safe-area-inset-top) 16px 40px; }
+  header { padding: 18px 0 8px; }
+  h1 { font-size: 24px; margin: 0; }
+  .sub { color: var(--muted); font-size: 13px; }
+  nav { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 12px; position: sticky; top: 0; background: var(--bg); }
+  nav a { color: var(--fg); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; white-space: nowrap; font-size: 14px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+  h2 { font-size: 17px; margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { padding: 8px 0; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  .t { font-weight: 600; }
+  .d { color: var(--muted); font-size: 14px; }
+  .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; margin-left: 6px; }
+  .low { color: var(--warn); }
+  .msg { color: var(--muted); padding: 24px 0; }
+</style>
+</head>
+<body>
+<header><h1>Household</h1><div class="sub" id="asof"></div></header>
+<nav id="nav"></nav>
+<main id="main"><p class="msg" id="msg">Loading…</p></main>
+<script>
+// B-1191: read-only Household page for the house (D-294). Open once with the private setup link
+// household.html#u=<function URL>&k=<household key>; this device keeps both and the address bar forgets them.
+// It shows only what the backend sends: open shared Admin items, meals, pantry, shopping list and the trip.
+(function () {
+  const STORE = 'tomten-household';
+  const hash = new URLSearchParams(location.hash.slice(1));
+  let conf = {}; try { conf = JSON.parse(localStorage.getItem(STORE) || '{}'); } catch (e) {}
+  if (hash.get('u') && hash.get('k')) { conf = { u: hash.get('u'), k: hash.get('k') }; localStorage.setItem(STORE, JSON.stringify(conf)); history.replaceState(null, '', location.pathname); }
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const say = (t) => { const m = el('p', 'msg', t); $('main').replaceChildren(m); };
+  if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/household$/.test(conf.u || '') || !conf.k) { say('This page needs its private setup link. Ask PK for it.'); return; }
+  const day = (s) => { const d = new Date(s + 'T12:00:00'); return isNaN(d) ? s : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
+  const item = (title, bits, tag, cls) => { const li = el('li'); const t = el('div', 't' + (cls ? ' ' + cls : ''), title); if (tag) t.append(el('span', 'tag', tag)); li.append(t);
+    bits.filter(Boolean).forEach((b) => li.append(el('div', 'd', b))); return li; };
+  const block = (id, title, rows, empty) => { const s = el('section'); s.id = id; s.append(el('h2', null, title)); const ul = el('ul');
+    if (rows.length) rows.forEach((r) => ul.append(r)); else ul.append(el('li', 'd', empty)); s.append(ul); return s; };
+  function render(o) {
+    $('asof').textContent = 'As of ' + o.as_of + ' Pacific';
+    const meals = (o.meals || []).map((m) => item(day(m.Date), [m.Breakfast && 'Breakfast: ' + m.Breakfast, m.Lunch && 'Lunch: ' + m.Lunch, m.Dinner && 'Dinner: ' + m.Dinner, m['Cooking to-do'] && 'To do: ' + m['Cooking to-do']]));
+    const shop = (o.shopping || []).map((s) => item(s.Item, [s.For && 'For ' + s.For, s['First needed'] && 'First needed ' + day(s['First needed'])], s.Pantry));
+    const pantry = (o.pantry || []).map((p) => item(p.Item, [[p.Quantity, p.Unit].filter(Boolean).join(' '), p['Use by'] && 'Use by ' + day(p['Use by'])], p.Status, /^(low|out)/i.test(p.Status || '') ? 'low' : ''));
+    const trip = (o.trip || []).map((t) => item(t.Item, [t.Trip, t.Due && 'Due ' + day(t.Due), t.Notes], t.Status));
+    const admin = (o.admin || []).map((a) => item(a.Item, [a.Due && 'Due ' + day(a.Due), a['Next step'], a['Waiting on'] && 'Waiting on ' + a['Waiting on']], a.Status));
+    const parts = [['meals', 'Meals', meals, 'No meals planned.'], ['shopping', 'Shopping list', shop, 'Nothing on the list.'], ['pantry', 'Pantry', pantry, 'Pantry is empty.'],
+      ['trip', 'Trip', trip, 'No trip items.'], ['admin', 'To-dos and projects', admin, 'Nothing open.']];
+    $('nav').replaceChildren(...parts.map(([id, t]) => { const a = el('a', null, t); a.href = '#' + id; return a; }));
+    $('main').replaceChildren(...parts.map(([id, t, rows, empty]) => block(id, t, rows, empty)));
+  }
+  async function load() {
+    try {
+      const r = await fetch(conf.u, { headers: { 'X-Household-Key': conf.k }, cache: 'no-store' });
+      const o = await r.json();
+      if (r.status === 403) { say('This link no longer works. Ask PK for a new one.'); return; }
+      if (!r.ok || o.error) { say('Could not load just now. It tries again in a minute.'); return; }
+      render(o);
+    } catch (e) { say('Could not load just now. It tries again in a minute.'); }
+  }
+  load();
+  setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
+})();
+</script>
+</body>
+</html>
