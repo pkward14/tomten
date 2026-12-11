@@ -60,8 +60,10 @@
     const pantry = (o.pantry || []).map((p) => item(p.Item, [[p.Quantity, p.Unit].filter(Boolean).join(' '), p['Use by'] && 'Use by ' + day(p['Use by'])], p.Status, /^(low|out)/i.test(p.Status || '') ? 'low' : ''));
     const trip = (o.trip || []).map((t) => item(t.Item, [t.Trip, t.Due && 'Due ' + day(t.Due), t.Notes], t.Status));
     const admin = (o.admin || []).map((a) => item(a.Item, [a.Due && 'Due ' + day(a.Due), a['Next step'], a['Waiting on'] && 'Waiting on ' + a['Waiting on']], a.Status));
+    const projects = (o.projects || []).map((p) => item(p.Project, [p.Area, p['Next step'], p['Stuck on'] && 'Stuck on ' + p['Stuck on'], p['Waiting on'] && 'Waiting on ' + p['Waiting on']], p.Status));
+    const yeats = (o.yeats || []).map((y) => item(y.Item, [y.Section, y.Details, y['Next date'] && 'Next ' + day(y['Next date']), y['Who / where']], y.Status));
     const parts = [['meals', 'Meals', meals, 'No meals planned.'], ['shopping', 'Shopping list', shop, 'Nothing on the list.'], ['pantry', 'Pantry', pantry, 'Pantry is empty.'],
-      ['trip', 'Trip', trip, 'No trip items.'], ['admin', 'To-dos and projects', admin, 'Nothing open.']];
+      ['trip', 'Trip', trip, 'No trip items.'], ['admin', 'To-dos', admin, 'Nothing open.'], ['projects', 'Projects', projects, 'No shared projects.'], ['yeats', 'Yeats', yeats, 'Nothing on file.']];
     $('nav').replaceChildren(...parts.map(([id, t]) => { const a = el('a', null, t); a.href = '#' + id; return a; }));
     $('main').replaceChildren(...parts.map(([id, t, rows, empty]) => block(id, t, rows, empty)));
   }
