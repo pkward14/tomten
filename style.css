@@ -357,3 +357,8 @@ body.surface .askbar, .app:has(#setup:not([hidden])) .askbar { display: none; }
 .app { padding-bottom: calc(env(safe-area-inset-bottom) + 168px); }
 .slate { min-height: calc(100vh - 130px); }
 @media (min-width: 760px) { .askbar { bottom: 0; padding-bottom: 8px; } .app { padding-bottom: 116px; } }
+
+/* B-307 (D-227 design 3, quiet chrome): a dot only when the data is stale; the build line only on the dev board, or when an update waits */
+.fresh.stale::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
+.app-state { display: none; }
+.app-state.act, body.scr-dev .app-state { display: block; }

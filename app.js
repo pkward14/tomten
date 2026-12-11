@@ -204,7 +204,10 @@
   function freshLine() {
     if (!data) { $('fresh').textContent = ''; return; }
     const age = last ? Math.round((Date.now() - last) / 60000) : null;
-    $('fresh').textContent = age == null ? 'as of ' + stamp(data.at) : age < 1 ? 'up to date' : 'updated ' + age + ' min ago';
+    // B-307 (D-227 design 3, quiet chrome): no status words on owner screens; one small dot only when the data is stale
+    // (no good read for 2 minutes, eight missed 15-second polls). The dot's label says how old the data is.
+    const f = $('fresh'), stale = age == null || age >= 2, said = age == null ? 'Data as of ' + stamp(data.at) : 'Last updated ' + age + ' min ago';
+    f.textContent = ''; f.classList.toggle('stale', stale); f.title = stale ? said : ''; f.setAttribute('aria-label', stale ? said : '');
   }
 
   // ---------- screens ----------
@@ -234,6 +237,7 @@
     window.scrollTo(0, 0);
     shown = name; tellView(name);
     document.body.classList.toggle('blank', name === 'slate');
+    document.body.classList.toggle('scr-dev', name === 'dev'); // B-307: the build line shows only on the dev board
   }
   function showSetup(note) { if (note) $('setup-note').textContent = note; if (HOSTED) { $('setup-form').hidden = true; if (!note) $('setup-note').textContent = 'No key in this link. Ask Claude for a new one.'; } document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== 'setup'; }); $('tabs').hidden = true; $('sys-btn').hidden = true; $('fresh').textContent = 'not connected'; }
 
@@ -1785,7 +1789,7 @@
     go(b.dataset.proj, true); });
   document.querySelectorAll('#today-seg button').forEach((b) => b.addEventListener('click', () => { focusPick = b.dataset.focus; focusPickedAt = Date.now(); if (data) renderToday(); }));
   setInterval(() => { if (data && document.visibilityState === 'visible' && !householdOnly()) renderToday(); }, 60000);
-  $('refresh').addEventListener('click', () => load(true));
+  if ($('refresh')) $('refresh').addEventListener('click', () => load(true)); // B-307: owner screens have no refresh button
   let talked = false; // the box's words came by Talk (B-095 step 4: the answer is then spoken)
   $('add-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
