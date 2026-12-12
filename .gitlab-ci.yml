@@ -1,0 +1,13 @@
+# B-1537: static app, no build. Pages serves public/ at https://tomten1.gitlab.io/tomten/
+pages:
+  stage: deploy
+  image: alpine:3
+  script:
+    - mkdir public
+    - cp -r . public 2>/dev/null || true
+    - rm -rf public/public public/.git public/tools public/.gitlab-ci.yml
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
