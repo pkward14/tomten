@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '122'; // bump with version.txt on every release
+  const BUILD = '123'; // bump with version.txt on every release
   // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
   // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
   // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
@@ -39,6 +39,7 @@
     if (standalone) history.replaceState(null, '', location.pathname + location.search); else installHint = true;
   }
   hash.forEach((v, k) => { if (/^f\.[A-Z]{1,4}$/.test(k) && v) store.set('life.feed.' + k.slice(2), v); });
+  if (hash.get('h')) store.set('life.hkey', hash.get('h')); // B-1537: Ragnar device key for Home blocks
   const conn = () => HOSTED ? { url: 'hosted', key: window.LIFE_HOSTED.key || '' } : { url: store.get('life.url'), key: store.get('life.key') };
   // The Coach (at coach/) shares this origin: keep its Sync URL pointed at the same backend.
   const linkCoach = () => {
@@ -1254,6 +1255,35 @@
     const told = keys.join(' | ');
     if (shown === 'slate' && told !== slateTold) { slateShownAt = performance.now(); slateTold = told; if ((data.can || []).includes('view')) post({ action: 'view', view: 'slate', shown: keys }).catch(() => {}); }
   }
+  // ---------- B-1537: Home draws from Supabase home-blocks (public.home_blocks_for), not the old backend ----------
+  // ROLLBACK: delete this block and the one `drawHomeBlocks()` call in renderSlate; the old slate path is untouched.
+  // Needs a Ragnar device key on this device (setup link parameter h=, stored as life.hkey); without it Home is as before.
+  const SB_URL = 'https://hrwurnjltvulnspbekeo.supabase.co', SB_PUB = 'sb_publishable_fwYPWvgmyjkaEmgfH5CBKw_YkkXC5it'; // publishable key is public by design
+  let hb = null, hbAt = 0, hbBusy = false;
+  async function loadHomeBlocks() {
+    const k = store.get('life.hkey'); if (!k || hbBusy || Date.now() - hbAt < 30000) return; hbBusy = true;
+    try {
+      const r = await fetch(SB_URL + '/rest/v1/rpc/home_blocks_for', { method: 'POST', headers: { apikey: SB_PUB, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: k, p_view: 'home' }), cache: 'no-store' });
+      const j = await r.json(); hbAt = Date.now();
+      if (j && j.blocks) { hb = j; if (data) { if (shown === 'slate') renderSlate(); } else drawHomeBlocks(); }
+    } catch (_) { /* offline: keep the last blocks */ } finally { hbBusy = false; }
+  }
+  setTimeout(loadHomeBlocks, 0); // also on open, so Home draws even before the old read answers
+  function drawHomeBlocks() {
+    if (!hb || !hb.blocks) return;
+    const B = hb.blocks, r1 = (x) => String(Math.round(Number(x) * 10) / 10).replace(/\.0$/, ''), out = [];
+    (hb.order || []).forEach((k) => {
+      const b = B[k]; if (!b || b.error) return;
+      if (k === 'pace') out.push(el('p', { class: 'slate-line' }, 'Pace ', el('b', { text: b.today + ' closed today' }), ' · ' + b.open + ' open · ' + String(b.trend || '').toLowerCase() + ' · ' + b.launch_done_pct + '% of launch done'));
+      else if (k === 'efficiency') out.push(el('p', { class: 'slate-line' + (b.color === 'red' ? ' off' : '') }, 'Efficiency ', el('b', { text: b.usd_per_ship_24h != null ? '$' + Number(b.usd_per_ship_24h).toFixed(2) + ' per shipped row' : 'no data' }), ' · 7 days $' + (b.usd_per_ship_7d != null ? Number(b.usd_per_ship_7d).toFixed(2) : '–')));
+      else if (k === 'needs_you') {
+        const g = b.groups || {}, n = Number(b.count) || 0;
+        out.push(el('p', { class: 'slate-line slate-next' }, n ? el('b', { text: n + (n === 1 ? ' thing needs you' : ' things need you') }) : 'Nothing needs you.'));
+        Object.keys(g).forEach((name) => out.push(el('p', { class: 'slate-line' }, name + ': ' + (Array.isArray(g[name]) ? g[name].length : String(g[name])))));
+      } // 'ask' and 'mic' are the Ask box and Talk button this screen already has
+    });
+    put('slate-lines', ...out);
+  }
   function renderSlate() {
     if (slateAnswerUntil > Date.now()) return; // an answer holds the screen (morph)
     const P = slatePool(), h = new Date().getHours(), name = String(me().who || '').split(' ')[0];
@@ -1269,6 +1299,7 @@
     put('slate-show', swOn ? visual(drawView(Object.assign({}, sw, { note: [sw.note, 'from ' + (data.slateShow.by || 'an assistant')].filter(Boolean).join(' · ') }), () => slateTap('show: ' + String(sw.title).slice(0, 40), ''))) : null);
     // PK Dec 6 21:36: nothing on the home but the tomten. What needs PK is told when he asks ('what's up').
     put('slate-lines'); if (swOn) document.body.classList.add('slate-visual');
+    loadHomeBlocks(); if (!swOn) drawHomeBlocks(); // B-1537
     slateReport(['home: glasses'].concat(P.q0t ? ['next'] : []).concat(swOn ? ['show: ' + String(sw.title).slice(0, 40)] : []));
   }
   if ($('slate-more')) $('slate-more').addEventListener('click', () => go('today', true));
