@@ -1,22 +1,15 @@
-/* tomten app: one screen per room, all read from PK's record sheets through his Apps Script web app. */
+/* tomten app: one screen per room, all read from PK's record (Ragnar, on Supabase) through public.app_read. */
 (() => {
   'use strict';
   const POLL_MS = 15 * 1000; // B-091 step 1d (Dec 6): a quiet read every 15 s while the app is open; the screen redraws only when the data changed
-  const BUILD = '123'; // bump with version.txt on every release
-  // Hosted mode: the owner's own engine serves this page (Apps Script HtmlService) and injects
-  // window.LIFE_HOSTED = { key, kit }. Data then goes through google.script.run, there is no version
-  // check (the page only changes when the owner says "update tomten"), and nothing loads from anyone else's site.
-  const HOSTED = !!(window.LIFE_HOSTED && window.google && google.script && google.script.run);
-  const rpc = (fn, ...args) => new Promise((res, rej) => google.script.run
-    .withSuccessHandler(res)
-    .withFailureHandler((e) => rej(e instanceof Error ? e : new Error(String((e && e.message) || e))))[fn](...args));
+  const BUILD = '124'; // bump with version.txt on every release
   // New release published? Reload onto it (a fresh URL skips any cached copy).
   // Build 113 (PK Dec 7 06:58: every screen needs 'an indication the app is up to date'): the line under the ask box says
   // which build is running and whether it is the newest one published: Up to date, Updating, Update ready (tap), or Can't check.
   let appStateWant = '';
   const appState = (text, to) => { const n = document.getElementById('app-state'); if (!n) return; n.textContent = text; appStateWant = to || ''; n.classList.toggle('act', !!to); };
   const loadBuild = (v) => location.replace(location.pathname + '?v=' + v + location.hash);
-  const checkVersion = () => HOSTED ? (appState('Build ' + BUILD), Promise.resolve()) : fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('no version'); return r.text(); })
+  const checkVersion = () => fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error('no version'); return r.text(); })
     .then((v) => { v = v.trim(); if (!v || v === BUILD) { appState('Up to date · build ' + BUILD); return; }
       if (!sessionStorage.getItem('life.reloaded.' + v)) { appState('Updating to build ' + v + '…'); try { sessionStorage.setItem('life.reloaded.' + v, '1'); } catch (_) {} loadBuild(v); }
       else appState('Update ready: tap to load build ' + v + ' (this is ' + BUILD + ')', v); })
@@ -32,24 +25,20 @@
   const hash = new URLSearchParams(location.hash.slice(1));
   const standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   let installHint = false;
-  if (hash.get('u') && hash.get('k')) {
-    store.set('life.url', hash.get('u')); store.set('life.key', hash.get('k')); store.del('life.passkey');
+  if (hash.get('k')) {
+    store.set('life.key', hash.get('k')); store.del('life.passkey'); // B-1537: u= (the old script link) is ignored
     // In a browser tab, keep the setup link in the address bar so "Add to Home Screen" / "Add to Dock"
     // saves an icon that opens already connected (installed apps keep their own storage). Installed: tidy it away.
     if (standalone) history.replaceState(null, '', location.pathname + location.search); else installHint = true;
   }
   hash.forEach((v, k) => { if (/^f\.[A-Z]{1,4}$/.test(k) && v) store.set('life.feed.' + k.slice(2), v); });
   if (hash.get('h')) store.set('life.hkey', hash.get('h')); // B-1537: Ragnar device key for Home blocks
-  const conn = () => HOSTED ? { url: 'hosted', key: window.LIFE_HOSTED.key || '' } : { url: store.get('life.url'), key: store.get('life.key') };
+  // B-1537: the backend is Supabase (public.app_read / app_write). The old script link is ignored. ROLLBACK: git revert the B-1537 commits (the old calls are quoted in the comments in load() and postNow()).
+  const SB_URL = 'https://hrwurnjltvulnspbekeo.supabase.co', SB_PUB = 'sb_publishable_fwYPWvgmyjkaEmgfH5CBKw_YkkXC5it'; // publishable key is public by design
+  const sbrpc = (fn, args) => fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: SB_PUB, 'Content-Type': 'application/json' }, body: JSON.stringify(args), cache: 'no-store' });
+  const conn = () => ({ url: SB_URL, key: store.get('life.key') });
   // The Coach (at coach/) shares this origin: keep its Sync URL pointed at the same backend.
-  const linkCoach = () => {
-    const c = conn(); if (HOSTED || !c.url || !c.key) return;
-    try {
-      const s = JSON.parse(store.get('coachSettings') || '{}');
-      const want = c.url + '?k=' + encodeURIComponent(c.key);
-      if (s.syncUrl !== want) { s.syncUrl = want; store.set('coachSettings', JSON.stringify(s)); }
-    } catch (_) {}
-  };
+  const linkCoach = () => {}; // B-1537: the Coach no longer syncs through the old script; its Sync URL is unused until it moves to Supabase
   linkCoach();
 
   // ---------- helpers ----------
@@ -103,13 +92,13 @@
     // B-093: on open the stored copy is already on screen; say how old it is while the fresh read is on its way
     if (!quiet) $('fresh').textContent = data && !last ? 'Updating… showing ' + (data.today && data.today !== iso(new Date()) ? nice(data.today) + ', ' : '') + stamp(data.at) : 'Updating…';
     const tRead = performance.now();
-    inflight = (HOSTED ? rpc('lifeRead', key)
-      : fetch(url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key) + '&api=1', { cache: 'no-store' }).then((r) => r.json()))
+    inflight = (sbrpc('app_read', { p_key: key }).then((r) => r.json())) // B-1537 (was: fetch(url + '?k=' + key + '&api=1') on the old script)
       .then((j) => {
+        if (j.error === 'denied' || j.code || j.message) { if (!j.error) throw new Error(j.message || 'read failed'); }
         if (j.error === 'denied') {
           const n = +(store.get('life.denied') || 0) + 1; store.set('life.denied', String(n));
           if (n < 3) throw new Error('the backend refused this device’s key (try ' + n + ' of 3)');
-          store.del('life.key'); store.del('life.cache'); store.del('life.denied'); data = null; showSetup(HOSTED ? 'This link was switched off. Ask Claude for a new one.' : 'This key was switched off. Paste a new link.'); return;
+          store.del('life.key'); store.del('life.cache'); store.del('life.denied'); data = null; showSetup('This key was switched off. Paste a new link.'); return;
         }
         store.del('life.denied');
         if (j.error) throw new Error(j.error);
@@ -137,21 +126,7 @@
   // A member docks by putting their backend URL in the Members tab (Backend column); this device needs
   // that member's household key once (setup link parameter f.<Code>=<key>). Their backend only ever sends shared rows.
   let feeds = {};
-  async function loadFeeds() {
-    const mine = me().code;
-    const members = (data.members || []).filter((m) => m.Code && m.Code !== mine && /^(https:\/\/|http:\/\/localhost)/.test(m.Backend || ''));
-    const got = {};
-    await Promise.all(members.map(async (m) => {
-      const key = store.get('life.feed.' + m.Code); if (!key) { got[m.Code] = { person: m.Person, state: 'needs key' }; return; }
-      try {
-        const j = await fetch(m.Backend + (m.Backend.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key) + '&api=1', { cache: 'no-store' }).then((r) => r.json());
-        if (j.error) throw new Error(j.error);
-        const tag = (r) => Object.assign(r, { _from: m.Person, Visibility: 'Household' });
-        got[m.Code] = { person: m.Person, state: 'ok', at: j.at, admin: (j.admin || []).filter((r) => String(r.Visibility || '').toLowerCase() !== 'private').map(tag), projects: (j.projects || []).filter((r) => String(r.Visibility || '').toLowerCase() !== 'private').map(tag) };
-      } catch (e) { got[m.Code] = { person: m.Person, state: 'error: ' + e.message }; }
-    }));
-    feeds = got; if (members.length) render();
-  }
+  async function loadFeeds() { feeds = {}; } // B-1537: docked members' script backends are gone; nothing to read
   const fromFeeds = (name) => Object.values(feeds).flatMap((f) => f[name] || []);
 
   // Tell the engine this device opened the app today, once a day, only if the engine counts opens (B-022, I08).
@@ -195,9 +170,9 @@
   }
   async function postNow(body) {
     const { url, key } = conn();
-    if (HOSTED) { const t = String(await rpc('lifeWrite', key, JSON.stringify(body))); if (!/^ok/.test(t)) throw new Error(t); return t; }
-    const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(key), { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
-    const t = await r.text();
+    // B-1537 (was: fetch(url + '?k=' + key, { method: 'POST', body }) on the old script)
+    const r = await sbrpc('app_write', { p_key: key, p_body: body });
+    const t = String(await r.json().catch(() => 'refused: no answer'));
     if (!/^ok/.test(t)) throw new Error(t);
     return t;
   }
@@ -236,7 +211,7 @@
     shown = name; tellView(name);
     document.body.classList.toggle('blank', name === 'slate');
   }
-  function showSetup(note) { if (note) $('setup-note').textContent = note; if (HOSTED) { $('setup-form').hidden = true; if (!note) $('setup-note').textContent = 'No key in this link. Ask Claude for a new one.'; } document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== 'setup'; }); $('tabs').hidden = true; $('sys-btn').hidden = true; $('fresh').textContent = 'not connected'; }
+  function showSetup(note) { if (note) $('setup-note').textContent = note; document.querySelectorAll('.screen').forEach((s) => { s.hidden = s.id !== 'setup'; }); $('tabs').hidden = true; $('sys-btn').hidden = true; $('fresh').textContent = 'not connected'; }
 
   const todayIso = () => (data && data.today) || iso(new Date());
   const isOpen = (r) => r.Status === 'Needs action' || r.Status === 'To do';
@@ -271,7 +246,7 @@
   const speedT = { open: null, sentOpen: false, lastRead: 0 };
   function tellSpeed(readMs) {
     if (!data || !(data.can || []).includes('speed')) return;
-    if (speedT.open && !speedT.sentOpen && /[?&]v=/.test(location.search) && !HOSTED) speedT.sentOpen = true; // a reload onto a new build is not an open
+    if (speedT.open && !speedT.sentOpen && /[?&]v=/.test(location.search)) speedT.sentOpen = true; // a reload onto a new build is not an open
     if (speedT.open && !speedT.sentOpen) { speedT.sentOpen = true; post(Object.assign({ action: 'speed', kind: 'open' }, speedT.open)).catch(() => {}); }
     if (readMs != null && Date.now() - speedT.lastRead > 600000) { speedT.lastRead = Date.now(); post({ action: 'speed', kind: 'read', ms: readMs }).catch(() => {}); }
   }
@@ -989,11 +964,11 @@
     if (voiceQ.playing) voiceQ.then = then || null; else { audioBusy = false; gnome(''); if (then) then(); }
   };
   let askWarmAt = 0;
-  const askWarm = () => { const u = data && data.askUrl; if (!u || HOSTED || Date.now() - askWarmAt < 240000) return; askWarmAt = Date.now();
+  const askWarm = () => { const u = data && data.askUrl; if (!u || Date.now() - askWarmAt < 240000) return; askWarmAt = Date.now();
     fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ k: conn().key, warm: true }) }).catch(() => {}); };
   // POST to ragnar-ask and read its Server-Sent Events. on(event, data) for memories, delta, reset, audio; resolves with 'done'.
   async function askStream(body, on) {
-    const u = data && data.askUrl; if (!u || HOSTED) throw new Error('no stream');
+    const u = data && data.askUrl; if (!u) throw new Error('no stream');
     const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ k: conn().key }, body)) });
     if (!r.ok || !r.body) throw new Error('stream ' + r.status);
     const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', done = null;
@@ -1165,8 +1140,8 @@
     slateMorph(local && direct ? local.say : 'Looking…', cards(), 0, text); gnome('thinking'); // PK Dec 7 08:24: a phone-side guess shown first ('13 blocks today' for food) made no sense
     let mems = [], rag = null, askFailed = false;
     let streamed = false; // B-112: the answer came from ragnar-ask (its sound is already queued)
-    const askBody = { q: data.askUrl && !HOSTED ? asked : q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' };
-    if (can.includes('ask') && data.askUrl && !HOSTED) {
+    const askBody = { q: data.askUrl ? asked : q, voice: !slateQuiet(), local: !!local, history: slateConvo.slice(-6), views: Object.keys(offer), shown: local ? local.kind + ': ' + local.title + (local.say ? ' (' + local.say + ')' : '') : '' };
+    if (can.includes('ask') && data.askUrl) {
       voiceQReset(); let words = '';
       try {
         const t0 = performance.now(); let first = 0;
@@ -1258,12 +1233,11 @@
   // ---------- B-1537: Home draws from Supabase home-blocks (public.home_blocks_for), not the old backend ----------
   // ROLLBACK: delete this block and the one `drawHomeBlocks()` call in renderSlate; the old slate path is untouched.
   // Needs a Ragnar device key on this device (setup link parameter h=, stored as life.hkey); without it Home is as before.
-  const SB_URL = 'https://hrwurnjltvulnspbekeo.supabase.co', SB_PUB = 'sb_publishable_fwYPWvgmyjkaEmgfH5CBKw_YkkXC5it'; // publishable key is public by design
   let hb = null, hbAt = 0, hbBusy = false;
   async function loadHomeBlocks() {
-    const k = store.get('life.hkey'); if (!k || hbBusy || Date.now() - hbAt < 30000) return; hbBusy = true;
+    const k = store.get('life.hkey') || store.get('life.key'); if (!k || hbBusy || Date.now() - hbAt < 30000) return; hbBusy = true;
     try {
-      const r = await fetch(SB_URL + '/rest/v1/rpc/home_blocks_for', { method: 'POST', headers: { apikey: SB_PUB, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_key: k, p_view: 'home' }), cache: 'no-store' });
+      const r = await sbrpc('home_blocks_for', { p_key: k, p_view: 'home' });
       const j = await r.json(); hbAt = Date.now();
       if (j && j.blocks) { hb = j; if (data) { if (shown === 'slate') renderSlate(); } else drawHomeBlocks(); }
     } catch (_) { /* offline: keep the last blocks */ } finally { hbBusy = false; }
@@ -1386,7 +1360,7 @@
       // itself and has heard nothing starts a fresh turn of its own (a real tap, a fresh recognizer) instead of ending it.
       if (rec && autoTurn && !heard) { const r0 = rec; autoTurn = false; idle(); try { r0.abort(); } catch (_) {} trail('tap on the self-opened mic: fresh turn'); setTimeout(() => b.click(), 250); return; }
       if (rec) { end(rec); return; }
-      if (store.get('life.ears') === '1' && window.MediaRecorder && navigator.mediaDevices && data && data.askUrl && !HOSTED) { unlockVoice(); stopVoice(); earsListen(); return; }
+      if (store.get('life.ears') === '1' && window.MediaRecorder && navigator.mediaDevices && data && data.askUrl) { unlockVoice(); stopVoice(); earsListen(); return; }
       unlockVoice();
       if (!SR) { typeOpen(''); return; }
       stopVoice(); try { if (speechSynthesis.speaking && voiceUnlocked && !gnomeSilent()) speechSynthesis.cancel(); } catch (_) {}
@@ -1641,11 +1615,7 @@
         b.disabled = true; b.textContent = 'Making…';
         try {
           const [, key, url] = String(await post({ action: 'newkey' })).split(' ');
-          if (!HOSTED) { store.set('life.key', key); alertBanner('New key saved on this device. The old one is switched off.'); load(true); return; }
-          window.LIFE_HOSTED.key = key;
-          const link = el('a', { class: 'btn', href: (url || '') + '?k=' + key, target: '_top', text: 'Open my new link' });
-          put('sys-newkey', el('p', { text: 'Done. Your old link is switched off. Open your new link, then add it to your home screen again (Share › Add to Home Screen) and remove the old icon.' }), url ? link : null);
-          $('sys-newkey').hidden = false;
+          store.set('life.key', key); alertBanner('New key saved on this device. The old one is switched off.'); load(true); return;
         } catch (e) { b.disabled = false; b.textContent = 'New key'; alertBanner('No new key made: ' + e.message); }
       }); return b; };
     // K-085: the app's own recent changes, each with Undo (two taps). The engine refuses anything changed since.
@@ -1785,10 +1755,10 @@
     } catch (e) { $('lock-state').textContent = 'Lock not set (' + (e.name || 'error') + ').'; }
   }
   function lockState() {
-    const ok = !HOSTED && !!(window.PublicKeyCredential && navigator.credentials);
+    const ok = !!(window.PublicKeyCredential && navigator.credentials);
     $('lock-toggle').hidden = !ok;
     $('lock-toggle').textContent = lockOn() ? 'Turn off lock' : 'Lock with Face ID';
-    $('lock-state').textContent = !ok ? (HOSTED ? 'Your phone’s lock protects it.' : 'No Face ID in this browser.') : lockOn() ? 'Locks after 5 minutes away.' : 'Not locked.';
+    $('lock-state').textContent = !ok ? 'No Face ID in this browser.' : lockOn() ? 'Locks after 5 minutes away.' : 'Not locked.';
   }
   $('unlock').addEventListener('click', unlock);
   $('lock-toggle').addEventListener('click', toggleLock);
@@ -1865,8 +1835,8 @@
   $('setup-form').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const raw = $('setup-url').value.trim(), link = raw.includes('#') ? new URLSearchParams(raw.split('#')[1]) : null;
-    if (link && link.get('u') && link.get('k')) { store.set('life.url', link.get('u')); store.set('life.key', link.get('k')); }
-    else { store.set('life.url', raw); store.set('life.key', $('setup-key').value.trim()); }
+    if (link && link.get('k')) store.set('life.key', link.get('k'));
+    else store.set('life.key', ($('setup-key').value.trim() || raw));
     linkCoach();
     $('tabs').hidden = false; $('sys-btn').hidden = false; go('today', true); load(true);
   });
@@ -1877,39 +1847,8 @@
   paintTheme();
   $('forget').addEventListener('click', () => { store.del('life.url'); store.del('life.key'); store.del('life.cache'); data = null; showSetup(); });
 
-  // ---------- K-104 (D-050): a screen tomten can take over ----------
-  // Open https://…/tomten/#surface&su=<engine>&sk=<screen key> on any TV, tablet or Mac: it remembers itself and shows
-  // only what PK sends to its place or what follows him there, asking the engine every few seconds over whatever network
-  // it is on. Idle, it is a clock. A tap says 'I'm here' (the view follows), unlocks sound and goes full screen.
-  if (hash.get('sk') && hash.get('su')) { store.set('life.surface.key', hash.get('sk')); store.set('life.surface.url', hash.get('su')); try { history.replaceState(null, '', location.pathname + '#surface'); } catch (_) {} }
-  if (/^#surface\b/.test(location.hash || '') && store.get('life.surface.key') && store.get('life.surface.url')) { runSurface(); return; }
-  function runSurface() {
-    const url = store.get('life.surface.url'), key = store.get('life.surface.key');
-    document.body.classList.add('surface'); document.title = 'tomten';
-    const root = el('main', { id: 'surface', 'aria-live': 'polite' }); document.body.append(root);
-    let lastId = null, idleSince = Date.now(), unlocked = false;
-    const clock = () => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    const paint = (st) => {
-      if (st && st.view) {
-        if (st.id === lastId) return; lastId = st.id; idleSince = 0;
-        root.replaceChildren(el('p', { class: 'surf-say', text: st.say || st.view.title }), drawView(st.view));
-        if (unlocked && st.say) speak(st.say); return;
-      }
-      lastId = ''; if (!idleSince) idleSince = Date.now();
-      root.replaceChildren(el('p', { class: 'surf-clock', text: clock() }), el('p', { class: 'surf-place', text: st && st.place ? st.place + (st.here ? ' · you’re here' : '') : '' }));
-    };
-    const tick = async (here) => {
-      try { const r = await fetch(url + (url.includes('?') ? '&' : '?') + 'api=stage&k=' + encodeURIComponent(key) + (here ? '&here=1' : ''));
-        const st = await r.json(); if (st.error) { root.replaceChildren(el('p', { class: 'surf-say', text: 'This screen is switched off.' })); return; } paint(st); } catch (_) {}
-    };
-    const loop = async () => { if (document.visibilityState === 'visible') await tick(false); setTimeout(loop, idleSince && Date.now() - idleSince > 600000 ? 15000 : 3000); };
-    document.addEventListener('click', () => {
-      unlocked = true; tick(true);
-      try { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); } catch (_) {}
-      try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (_) {}
-    });
-    paint(null); loop();
-  }
+  // B-1537: surface mode (a TV or tablet asking the old script engine) is removed with the script; it will return on Supabase.
+
 
   if (installHint) {
     const mac = /Macintosh/.test(navigator.userAgent) && !('ontouchend' in document);
@@ -1930,6 +1869,5 @@
   setTimeout(quietRead, POLL_MS);
   setInterval(freshLine, 30000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conn().url && Date.now() - last > 20000) load(); });
-  if (HOSTED) { const c = $('coach-link'); if (c) c.hidden = true; const f = $('forget'); if (f) f.hidden = true; }
-  if (!HOSTED && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

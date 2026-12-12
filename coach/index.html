@@ -117,10 +117,6 @@ details summary{cursor:pointer;font-size:13px;color:var(--muted)}
       <label for="camSel">Camera</label><select id="camSel"><option value="">Default camera</option></select>
     </div>
     <div class="plan" id="plan"></div>
-    <details><summary>Sync to Fitness Database</summary>
-      <div class="settings" style="margin-top:8px"><label for="syncUrl">Sync URL</label><input id="syncUrl" placeholder="Not set up yet" autocomplete="off"></div>
-      <p class="keys">When set, each finished session is sent here once. Until then, use “Copy for Claude” on the summary and paste it into a chat.</p>
-    </details>
   </aside>
 </main>
 <script type="module">
@@ -585,13 +581,9 @@ function showSummary(){
   syncSession(rec);
 }
 async function syncSession(rec){
-  const url = (settings.syncUrl || '').trim();
-  if (!/^https:\/\//.test(url)){ $('syncMsg').textContent = 'Not sent to the Fitness Database yet: use “Copy for Claude”.'; return; }
-  try { await fetch(url, {method:'POST', mode:'no-cors', headers:{'Content-Type':'text/plain'}, body: JSON.stringify(rec)}); $('syncMsg').textContent = 'Sent to the Fitness Database.'; }
-  catch(e){ $('syncMsg').textContent = 'Couldn’t reach the Fitness Database. Use “Copy for Claude” instead.'; }
+  // B-1537: the old script sync is gone; sessions go to the Fitness Database through Claude until the Coach syncs to Supabase.
+  $('syncMsg').textContent = 'Not sent to the Fitness Database yet: use “Copy for Claude”.';
 }
-$('syncUrl').value = settings.syncUrl || '';
-$('syncUrl').onchange = e => { settings.syncUrl = e.target.value.trim(); saveSettings(); };
 
 /* ---------- voice commands in ---------- */
 function handleCommand(t){
